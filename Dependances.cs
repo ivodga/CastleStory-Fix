@@ -4,7 +4,7 @@
 //   "requires"  : les mods sans lesquels il ne tourne pas (id, version minimale, nom, raison) ;
 //   "optional"  : les mods qui lui ajoutent quelque chose (il tourne sans eux) ;
 //   "conflicts" : les mods à ne pas installer avec lui.
-// Exemple : "requires": [ { "id": "castlestoryfix.modmanager", "version": "1.12.0", "name": "Manager de mods",
+// Exemple : "requires": [ { "id": "castlestoryfix.modmanager", "version": "1.12.0", "name": "Mod Manager",
 //                           "reason": "lecteur des modèles de l’Atelier" } ]
 // (l'ancienne forme, un simple identifiant en texte, reste lue).
 //

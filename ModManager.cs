@@ -48,7 +48,7 @@ using Newtonsoft.Json.Linq;
 
 namespace CastleStoryFix
 {
-    [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Manager de mods", "1.24.0")]
+    [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", "1.24.1")]
     public class ModManagerPlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -586,7 +586,7 @@ namespace CastleStoryFix
             var later = new List<string>();
             foreach (string n in dataReasons) if (!later.Contains(n)) later.Add(n);
             foreach (string n in pendingRestart) if (!later.Contains(n)) later.Add(n);
-            string me = Txt.T("Manager de mods", "Mod Manager");
+            string me = "Mod Manager";
             if (restart.Count > 0 && !later.Contains(me)) later.Add(me);
             if (later.Count > 0) lines.Add(Txt.T("Au prochain lancement : ", "At next launch: ") + string.Join(", ", later.ToArray()));
             if (pendingRestart.Count > 0 || restart.Count > 0) ModManagerPlugin.RestartPending = true;
@@ -1509,7 +1509,7 @@ namespace CastleStoryFix
         public static string CannotRemove(string id)
         {
             if (string.IsNullOrEmpty(id)) return Txt.T("Choisis d'abord un mod dans la liste.", "Select a mod in the list first.");
-            if (IsSelf(id)) return Txt.T("Le manager de mods ne peut pas se supprimer lui-même (utilise le désinstalleur du modpack).",
+            if (IsSelf(id)) return Txt.T("Le Mod Manager ne peut pas se supprimer lui-même (utilise le désinstalleur du modpack).",
                                          "The mod manager cannot remove itself (use the modpack uninstaller).");
             if (FilesOf(id) == null) return Txt.T("Fichiers de ce mod introuvables dans BepInEx\\plugins.", "This mod's files were not found in BepInEx\\plugins.");
             return null;

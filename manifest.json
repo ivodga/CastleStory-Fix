@@ -1,7 +1,7 @@
 {
   "id": "castlestoryfix.modmanager",
-  "name": "Manager de mods",
-  "version": "1.24.0",
+  "name": "Mod Manager",
+  "version": "1.24.1",
   "author": "Castle Story Fix",
   "description": "Bouton MODS : réglages et gestion des mods.",
   "game": "Castle Story 1.1 (BepInEx 5.4)",
