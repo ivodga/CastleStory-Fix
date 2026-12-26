@@ -1,0 +1,28 @@
+Castle Story Fix - Mod Manager
+Copyright (C) 2026 Ivodka_
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Lesser General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See COPYING.LESSER, which supplements the
+GNU General Public License version 3 in COPYING.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Combining with the game and its runtime
+  As an additional permission under section 7 of the GNU GPL version 3, you may combine and
+  distribute this program with Castle Story (Sauropod Studio), the Unity engine, BepInEx, HarmonyX,
+  MonoMod, Mono.Cecil and MoonSharp, even though their licenses differ. This permission does not
+  extend to the code of those works, which keep their own licenses.
+
+Mods
+  Mods that only use the public API of the Mod Manager (manifest.json, Refresh(), the classes
+  documented in MODDING.md) are not derivative works of it and may use any license. Only changed
+  versions of the Mod Manager itself must be released under the LGPL.
+
+Name
+  The name "Castle Story Fix" and the logo are not covered by this license. A changed version
+  that is distributed must use a different name, so that players can tell it from the original.
+
+Castle Story belongs to Sauropod Studio. This project is not affiliated with Sauropod Studio and
+contains none of the game's files or code.

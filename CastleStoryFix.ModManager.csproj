@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Castle Story Fix - Mod Manager. See BUILDING.md.
+    The assembly MUST be named "mm": every mod references the Mod Manager by that name.
+    The output mm.dll is shipped as CastleStoryFix.ModManager.dll.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>mm</AssemblyName>
+    <RootNamespace>CastleStoryFix</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);618;612;414;169;649;162;429</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <!-- Castle Story folder (the one containing "Castle Story_Data" and "BepInEx"). Set it on the command line
+       (dotnet build -p:GameDir=...) or in GameDir.props.user next to this file (ignored by git). -->
+  <Import Project="GameDir.props.user" Condition="Exists('GameDir.props.user')" />
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Castle Story</GameDir>
+    <ManagedDir>$(GameDir)/Castle Story_Data/Managed</ManagedDir>
+    <BepInExCore>$(GameDir)/BepInEx/core</BepInExCore>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+  </ItemGroup>
+
+  <!-- .NET 3.5 reference assemblies: the SDK fetches Microsoft.NETFramework.ReferenceAssemblies from NuGet by itself
+       (no targeting pack needed). To use local ones instead, e.g. Mono's: -p:FrameworkPathOverride=/usr/lib/mono/2.0-api -->
+  <PropertyGroup Condition="'$(FrameworkPathOverride)' != ''">
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- game assemblies (Unity 5.6, Mono): everything except the runtime ones given by the reference assemblies -->
+    <Reference Include="$(ManagedDir)/*.dll"
+               Exclude="$(ManagedDir)/mscorlib.dll;$(ManagedDir)/System.dll;$(ManagedDir)/System.*.dll;$(ManagedDir)/Mono.*.dll;$(ManagedDir)/Boo*.dll;$(ManagedDir)/UnityScript*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(BepInExCore)/BepInEx.dll"><Private>false</Private></Reference>
+    <Reference Include="$(BepInExCore)/0Harmony.dll"><Private>false</Private></Reference>
+    <Reference Include="$(BepInExCore)/Mono.Cecil.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ManagedDir)/Assembly-CSharp-firstpass.dll')"
+           Text="Castle Story not found in '$(GameDir)'. Set GameDir (see BUILDING.md)." />
+    <Error Condition="!Exists('$(BepInExCore)/BepInEx.dll')"
+           Text="BepInEx 5 not found in '$(BepInExCore)'. Install BepInEx 5.4 in the game folder (see BUILDING.md)." />
+  </Target>
+</Project>
