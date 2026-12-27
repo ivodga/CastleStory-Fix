@@ -1,9 +1,9 @@
-﻿Castle Story - Mod Manager 1.25.1 (from Castle Story Fix)
+﻿Castle Story - Mod Manager 1.29.2 (from Castle Story Fix)
 ==========================================================
 
 Adds a MODS button to the main menu of Castle Story: every BepInEx mod with its settings, enable/disable,
 dependency checks, install from a .zip, and settings reapplied without restarting. Thunderstore / r2modman
-packages work too. The menu follows the game language (French or English).
+packages work too. The menu follows the game language (French or English). Updates of the installed mods are announced in the menu.
 
 INSTALL
   1. Extract the whole zip (right-click > Extract All).
