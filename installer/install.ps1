@@ -209,6 +209,20 @@ function Confirm-OtherBepInEx {
     if (-not (Ask-YesNo "Replace it with BepInEx 5.4.23.3? (Y/N)")) { Done "Cancelled, nothing was changed." }
 }
 
+# BepInEx\config\BepInEx.cfg: AppendLog = true makes LogOutput.log grow across launches (hundreds of MB).
+# Only that line is changed; the rest of the player's BepInEx configuration is kept.
+function Disable-LogAppend {
+    $cfg = Join-Path (Join-Path $bep "config") "BepInEx.cfg"
+    if (-not (Test-Path -LiteralPath $cfg)) { return }
+    $t = [IO.File]::ReadAllText($cfg)
+    $n = [regex]::Replace($t, '(?m)^(\s*AppendLog\s*=\s*)true(\s*)$', '${1}false${2}')
+    if ($n -ne $t) {
+        Clear-FileFlags $cfg
+        [IO.File]::WriteAllText($cfg, $n, (New-Object Text.UTF8Encoding($false)))
+        Say "  BepInEx log reset at each launch (AppendLog = false)"
+    }
+}
+
 function Install-BepInEx {
     Say ""
     Say "BepInEx 5.4.23.3..." "Cyan"
@@ -380,6 +394,7 @@ if ($Uninstall) { Invoke-Uninstall }
 Confirm-OtherBepInEx
 $log = New-Object System.Collections.Generic.List[string]
 Install-BepInEx
+Disable-LogAppend
 Install-Manager
 
 Say ""

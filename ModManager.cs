@@ -48,9 +48,10 @@ using Newtonsoft.Json.Linq;
 
 namespace CastleStoryFix
 {
-    [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", "1.24.1")]
+    [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", ModManagerPlugin.Version)]
     public class ModManagerPlugin : BaseUnityPlugin
     {
+        public const string Version = "1.29.2";
         internal static ManualLogSource Log;
         internal static ModManagerPlugin Instance;
         // Vrai dès qu'une action du menu MODS (activation, désactivation, suppression, import, nouvelle version)
@@ -58,8 +59,9 @@ namespace CastleStoryFix
         // Multijoueur (réflexion) pour refuser d'héberger ou de rejoindre tant que le jeu n'est pas relancé.
         public static bool RestartPending { get { return restartPending || Toggles.AnyPending; } internal set { restartPending = value; } }
         static bool restartPending;
-        const string MenuScene = "SceneMenu";
+        internal const string MenuScene = "SceneMenu";
         bool refreshing;
+        internal static bool Busy { get { return Instance != null && Instance.refreshing; } }
 
         void Awake()
         {
@@ -69,6 +71,7 @@ namespace CastleStoryFix
             Importer.EnsureInbox();
             Manifests.Load();
             Toggles.Bind(Config);
+            Updates.Bind(Config);
             var h = new Harmony("castlestoryfix.modmanager");
             LuaOverlay.Patch(h);
             StockpileMods.Patch(h);
@@ -90,6 +93,7 @@ namespace CastleStoryFix
                 // import en attente : une seule fenêtre (compte rendu + dépendances), pas deux qui se remplacent
                 if (!autoImportChecked) { autoImportChecked = true; if (Importer.HasPending()) { depsShown = true; withDeps = true; StartCoroutine(AutoImport()); } }
                 if (!depsShown) { depsShown = true; StartCoroutine(DepsWarning()); }
+                Updates.Lancer(this);   // nouvelles versions sur GitHub : une fois par lancement, en arrière-plan
             }
         }
 
@@ -159,6 +163,7 @@ namespace CastleStoryFix
                 report = Txt.T("Erreur pendant le rechargement (détails dans BepInEx\\LogOutput.log).", "Error while reloading (see BepInEx\\LogOutput.log).");
             }
             try { ModColumn.ViderApercus(); } catch { }
+            ModLang.Clear();   // fichiers lang/<code>.json relus
             try
             {
                 if (!MenuInjector.Rebuild())
@@ -380,6 +385,8 @@ namespace CastleStoryFix
                         string ext = Path.GetExtension(f).ToLowerInvariant();
                         if (ext == ".dll" || ext == ".disabled" || ext == ".pdb" || ext == ".mdb" || ext == ".log" || ext == ".cfg" || ext == ".txt" || ext == ".old" || ext == ".new" || ext == ".bak") continue;
                         DateTime t = File.GetLastWriteTimeUtc(f);
+                        // libellés traduits (ModLang) : relus au Rafraîchir, pas de relance demandée pour eux
+                        if (ext == ".json" && f.IndexOf(Path.DirectorySeparatorChar + "lang" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0) continue;
                         bool isLua = f.IndexOf(Path.DirectorySeparatorChar + "lua" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0;
                         if (isLua) { if (t > newestLua) newestLua = t; }
                         else if (t > newest) newest = t;
@@ -703,6 +710,7 @@ namespace CastleStoryFix
         public int Order = int.MaxValue;   // "order" (optionnel) : place dans la liste du menu MODS, croissant ; absent = après, par nom
         public bool Thunderstore;          // manifeste au format Thunderstore (version_number) : id = « Auteur-Nom », relié au plugin plus tard
         public string Website;
+        public string Github;              // "github" (optionnel) : « auteur/depot », pour les mises à jour (Updates)
         public List<Dep> Requires = new List<Dep>();   // sans eux le mod ne tourne pas
         public List<Dep> Optional = new List<Dep>();   // ils ajoutent quelque chose au mod, qui tourne sans eux
         public List<Dep> Conflicts = new List<Dep>();  // à ne pas installer avec lui
@@ -743,9 +751,10 @@ namespace CastleStoryFix
                     if (string.IsNullOrEmpty(m.Id)) { ModManagerPlugin.Log.LogWarning("Manifeste sans « id » ignoré : " + f); continue; }
                     try { if (j["order"] != null) m.Order = (int)j["order"]; } catch { }
                     m.Website = (string)j["website"] ?? "";
-                    Deps.Parse(j["requires"], m.Requires, f);
-                    Deps.Parse(j["optional"], m.Optional, f);
-                    Deps.Parse(j["conflicts"], m.Conflicts, f);
+                    m.Github = (string)j["github"] ?? "";
+                    Deps.Parse(j["requires"], m.Requires, f, m.Folder);
+                    Deps.Parse(j["optional"], m.Optional, f, m.Folder);
+                    Deps.Parse(j["conflicts"], m.Conflicts, f, m.Folder);
                     Add(m);
                 }
                 catch (Exception e) { ModManagerPlugin.Log.LogWarning("Manifeste illisible (" + f + ") : " + e.Message); }
@@ -791,6 +800,8 @@ namespace CastleStoryFix
     {
         static ConfigFile cfg;
         static readonly Dictionary<string, ConfigEntry<bool>> entries = new Dictionary<string, ConfigEntry<bool>>(StringComparer.OrdinalIgnoreCase);
+
+        internal const string Section = "Mods actifs";
 
         public static void Bind(ConfigFile c)
         {
@@ -841,7 +852,7 @@ namespace CastleStoryFix
             bool loaded = Chainloader.PluginInfos.TryGetValue(id, out running) && running != null && running.Instance != null;
             // sans fichier connu (plugin sans emplacement) : actif s'il tourne
             bool active = dll != null ? File.Exists(dll) : loaded;
-            e = cfg.Bind("Mods actifs", id, true, new ConfigDescription(Txt.T("Au prochain lancement.", "At next game start."), null, -1000));
+            e = cfg.Bind(Section, id, true, new ConfigDescription(Txt.T("Au prochain lancement.", "At next game start."), null, -1000));
             if (e.Value != active) e.Value = active; // reflète l'état réel des fichiers
             launchState[id] = loaded;
             e.SettingChanged += (o, a) =>
@@ -984,7 +995,9 @@ namespace CastleStoryFix
             try
             {
                 MethodInfo m = AccessTools.Method(typeof(Brix.Lua.BrixScriptLoader), "MoonSharp.Interpreter.Loaders.IScriptLoader.LoadFile");
-                h.Patch(m, postfix: new HarmonyMethod(typeof(LuaOverlay), "Postfix"));
+                // en premier : les autres mods qui retouchent les fichiers Lua en mémoire (ex. Castle Story Rework) travaillent sur
+                // le résultat (remplacements et ajouts des mods du Manager), au lieu de voir leur travail écrasé par un remplacement
+                h.Patch(m, postfix: new HarmonyMethod(typeof(LuaOverlay).GetMethod("Postfix", BindingFlags.Static | BindingFlags.NonPublic)) { priority = Priority.First });
             }
             catch (Exception e) { ModManagerPlugin.Log.LogWarning("Manager de mods : fichiers Lua des mods inactifs (" + e.Message + ")"); }
         }
@@ -1082,8 +1095,14 @@ namespace CastleStoryFix
         }
 
         // Avant le dernier « return » en début de ligne (fin du fichier du jeu), sinon à la fin.
+        // Compatibilité avec les autres mods qui modifient le même fichier en mémoire en cherchant des lignes d'origine
+        // (ex. Castle Story Rework : ancre « ligne vide + return _t ») : le code ajouté prend les fins de ligne du fichier
+        // (CRLF ou LF) et se place avant les lignes vides qui précèdent le return, qui restent donc intactes.
         static string InsertBeforeReturn(string code, string add)
         {
+            string eol = code.Contains("\r\n") ? "\r\n" : "\n";
+            add = add.Replace("\r\n", "\n");
+            if (eol != "\n") add = add.Replace("\n", eol);
             int pos = -1, i = code.Length;
             while (i > 0)
             {
@@ -1094,7 +1113,20 @@ namespace CastleStoryFix
                 if (ls < 0) break;
                 i = ls;
             }
-            return pos < 0 ? code + "\n" + add : code.Substring(0, pos) + add + code.Substring(pos);
+            if (pos < 0) return code + eol + add;
+            // remonte au-dessus des lignes vides juste avant le return
+            int at = pos;
+            while (at > 0)
+            {
+                int ls = code.LastIndexOf('\n', at - 2 < 0 ? 0 : at - 2);
+                int start = ls + 1;
+                if (code.Substring(start, at - start).Trim().Length != 0) break;
+                at = start;
+                if (ls < 0) break;
+            }
+            // add commence et finit par une fin de ligne : à « at » (début de ligne), on garde un code bien découpé
+            if (add.StartsWith(eol)) add = add.Substring(eol.Length);
+            return code.Substring(0, at) + add + code.Substring(at);
         }
     }
 
@@ -1261,6 +1293,11 @@ namespace CastleStoryFix
 
         public static bool HasPending() { foreach (string p in Pending()) return true; return false; }
 
+        // zip posé par une mise à jour (Updates) : id du mod attendu. Un paquet qui contient plusieurs mods (modpack,
+        // installateur) : c'est le dossier du manifest.json de cet id qui est installé, pas le premier trouvé.
+        static readonly Dictionary<string, string> attendus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        internal static void Attendre(string zip, string id) { attendus[Path.GetFullPath(zip)] = id; }
+
         // Installe tout ce qui attend ; renvoie le compte rendu (vide si rien à faire).
         public static string Run()
         {
@@ -1308,11 +1345,29 @@ namespace CastleStoryFix
                 }
             }
 
-            // Racine du mod : le dossier du manifest.json le moins profond (sinon celui des DLL).
-            string manifestPath = null;
-            foreach (string rel in files.Keys)
-                if (Path.GetFileName(rel).Equals("manifest.json", StringComparison.OrdinalIgnoreCase)
-                    && (manifestPath == null || Depth(rel) < Depth(manifestPath))) manifestPath = rel;
+            // Racine du mod : le dossier du manifest.json le moins profond (sinon celui des DLL). Un paquet complet
+            // (Install.bat, installer\, mods\<Mod>\manifest.json) donne donc mods\<Mod>\ : le reste n'est pas copié.
+            // Mise à jour d'un mod précis (Updates) : le manifest.json qui porte son id, s'il y en a un.
+            string manifestPath = null, voulu;
+            if (attendus.TryGetValue(Path.GetFullPath(src), out voulu))
+            {
+                attendus.Remove(Path.GetFullPath(src));
+                foreach (string rel in files.Keys)
+                {
+                    if (!Path.GetFileName(rel).Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        JObject mj = JObject.Parse(System.Text.Encoding.UTF8.GetString(files[rel]()).TrimStart('\uFEFF'));
+                        if (string.Equals((string)mj["id"], voulu, StringComparison.OrdinalIgnoreCase)
+                            && (manifestPath == null || Depth(rel) < Depth(manifestPath))) manifestPath = rel;
+                    }
+                    catch { }
+                }
+            }
+            if (manifestPath == null)
+                foreach (string rel in files.Keys)
+                    if (Path.GetFileName(rel).Equals("manifest.json", StringComparison.OrdinalIgnoreCase)
+                        && (manifestPath == null || Depth(rel) < Depth(manifestPath))) manifestPath = rel;
             string root;
             JObject j = null;
             if (manifestPath != null)
@@ -1500,7 +1555,7 @@ namespace CastleStoryFix
         public static string DisplayName(string id)
         {
             Manifest m;
-            if (id != null && Manifests.ById.TryGetValue(id, out m) && !string.IsNullOrEmpty(m.Name)) return m.Name;
+            if (id != null && Manifests.ById.TryGetValue(id, out m) && !string.IsNullOrEmpty(m.Name)) return ModLang.Name(m);
             PluginInfo info;
             if (id != null && Chainloader.PluginInfos.TryGetValue(id, out info) && info != null) return info.Metadata.Name;
             return id ?? "?";
@@ -1520,7 +1575,7 @@ namespace CastleStoryFix
             var names = new List<string>();
             foreach (Manifest m in Manifests.ById.Values)
                 foreach (Dep r in m.Requires)
-                    if (string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) names.Add(string.IsNullOrEmpty(m.Name) ? m.Id : m.Name);
+                    if (string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) names.Add(string.IsNullOrEmpty(m.Name) ? m.Id : ModLang.Name(m));
             return string.Join(", ", names.ToArray());
         }
 
@@ -1888,22 +1943,55 @@ namespace CastleStoryFix
             get
             {
                 if (french >= 0) return french == 1;
-                if (!Ready) return true;
-                try
-                {
-                    if (!hooked) { hooked = true; I2.Loc.LocalizationManager.OnLocalizeEvent += () => french = -1; }
-                    string code = I2.Loc.LocalizationManager.CurrentLanguageCode ?? "";
-                    string name = I2.Loc.LocalizationManager.CurrentLanguage ?? "";
-                    if (code.Length == 0 && name.Length == 0) return true;
-                    bool fr = code.StartsWith("fr", StringComparison.OrdinalIgnoreCase)
-                           || name.StartsWith("fr", StringComparison.OrdinalIgnoreCase);   // « French », « Français »
-                    french = fr ? 1 : 0;
-                    return fr;
-                }
-                catch { return true; }
+                bool fr = FromSettings();
+                if (!Ready) return fr;   // plugins loading: not memorised, the game may still change it
+                try { if (!hooked) { hooked = true; I2.Loc.LocalizationManager.OnLocalizeEvent += () => french = -1; } } catch { }
+                french = fr ? 1 : 0;
+                return fr;
             }
         }
+        // 1.29.2: the game's language is the one of its user settings (Info/UserSettings/Current.json, "localization" →
+        // "language"), applied to I2 by I2Helper.InitIfNeeded only on the first translated text. Its value is the
+        // __LANGUAGE_NAME of a language asset (a GUID, e.g. French = a6fd2d3f-…, Info/Languages/French/meta.json with
+        // __LANGUAGE_CODE "fr-CA"), so I2's CurrentLanguage is that GUID and PlayerPrefs "I2 Language" too: testing "fr" on
+        // them (1.27–1.29.1) always said English. Read here from the files the game reads, without starting I2.
+        static bool FromSettings()
+        {
+            try
+            {
+                string lang = null;
+                string cur = System.IO.Path.Combine("Info", System.IO.Path.Combine("UserSettings", "Current.json"));
+                if (System.IO.File.Exists(cur))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(System.IO.File.ReadAllText(cur), "\"localization\"\\s*:\\s*\\{[^}]*\"language\"\\s*:\\s*\"([^\"]*)\"");
+                    if (m.Success) lang = m.Groups[1].Value.Trim();
+                }
+                if (string.IsNullOrEmpty(lang))
+                {
+                    // no setting yet: what I2 picked (code first)
+                    try { string code = I2.Loc.LocalizationManager.CurrentLanguageCode ?? ""; if (code.Length > 0) return code.StartsWith("fr", StringComparison.OrdinalIgnoreCase); } catch { }
+                    return UnityEngine.Application.systemLanguage == UnityEngine.SystemLanguage.French;
+                }
+                if (lang.StartsWith("fr", StringComparison.OrdinalIgnoreCase)) return true;      // "French", "fr-CA"…
+                if (lang.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return false;
+                string dir = System.IO.Path.Combine("Info", "Languages");
+                if (System.IO.Directory.Exists(dir))
+                    foreach (string d in System.IO.Directory.GetDirectories(dir))
+                    {
+                        string meta = System.IO.Path.Combine(d, "meta.json");
+                        if (!System.IO.File.Exists(meta)) continue;
+                        string t = System.IO.File.ReadAllText(meta);
+                        if (t.IndexOf(lang, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        var c = System.Text.RegularExpressions.Regex.Match(t, "\"__LANGUAGE_CODE\"\\s*:\\s*\"([^\"]*)\"");
+                        if (c.Success) return c.Groups[1].Value.StartsWith("fr", StringComparison.OrdinalIgnoreCase);
+                        return System.IO.Path.GetFileName(d).StartsWith("fr", StringComparison.OrdinalIgnoreCase);
+                    }
+                return false;
+            }
+            catch { return false; }
+        }
         public static string T(string fr, string en) { return French ? fr : en; }
+        internal static bool IsFrench { get { return French; } }
         public static string Lit(string s) { return "&&" + s; } // texte affiché tel quel (pas de traduction du jeu)
         // titre d'une case : le jeu cache toute case dont le titre contient « Debug » (Container.cs, éléments de
         // débogage) — « Debug Tools » disparaissait de la liste. Les titres s'affichent en capitales : « DEBUG »
@@ -1931,6 +2019,14 @@ namespace CastleStoryFix
 
         // Remplace "Left: Mods" et "Middle: Mods" par des copies neuves (nouvelle liste de mods),
         // en gardant le bouton MODS du menu principal, et rouvre le menu s'il était affiché.
+        // après la vérification des mises à jour : la liste est refaite seulement si le menu MODS n'est pas affiché
+        // (rien ne bouge sous les yeux du joueur ; sinon ce sera au prochain Rafraîchir)
+        internal static void RebuildIfClosed()
+        {
+            if (leftModsObj == null || leftModsObj.activeInHierarchy || ModManagerPlugin.Busy) return;
+            try { Rebuild(); } catch (Exception e) { ModManagerPlugin.Log.LogWarning("Mises à jour : liste des mods non refaite (" + e.Message + ")"); }
+        }
+
         public static bool Rebuild()
         {
             if (leftModsObj == null || middleModsObj == null || leftRef == null || middleRef == null)
@@ -2197,7 +2293,8 @@ namespace CastleStoryFix
             tabs.SetupRecherche(rechercheIndex, cles);
             // case « Activé / Désactivé » sous le nom de chaque mod (ModToggle.cs), dessin de la case à cocher du jeu
             var titres = new List<string>(); var problemes = new List<string>();
-            foreach (ModPage pg in pages) { titres.Add(pg.Title); problemes.Add(pg.Etat == 1 ? pg.Summary : ""); }
+            // problème (état 1), ou mise à jour disponible (état 0 : seule chose qui remplit alors Summary)
+            foreach (ModPage pg in pages) { titres.Add(pg.Title); problemes.Add(pg.Etat != 2 ? pg.Summary : ""); }
             tabs.SetupBascules(checkboxTpl.original, titres, problemes);
 
             Container.Item leftSlot = CloneItem(leftSettingsSlot);
@@ -2388,6 +2485,9 @@ namespace CastleStoryFix
         }
 
         Container owner;
+        // le pointeur sur un élément à moitié caché fait défiler la liste pour le montrer (liste des mods) ; non pour
+        // la fiche du mod, dont les cases de texte peuvent être plus hautes que la zone
+        internal bool SuivrePointeur = true;
         int rechercheIndex = -1;   // la zone qui défile se place après cette case (barre de recherche), sinon après le titre
 
         // filtre changé : contenu remis en haut et hauteur recalculée (sinon la vue reste sur la zone vide sous des
@@ -2401,17 +2501,24 @@ namespace CastleStoryFix
             content.anchoredPosition = new Vector2(content.anchoredPosition.x, 0f);
         }
 
-        void LateUpdate()
+        // largeur : celle de la colonne (si la colonne ne règle pas la largeur de ses éléments) ; aussi appelée avant
+        // de mesurer les textes de la zone (fiche du mod)
+        internal void Largeur()
         {
             if (viewport == null) return;
-            KeepOrder();
-
-            // largeur : celle de la colonne (si la colonne ne règle pas la largeur de ses éléments)
             float colW = ((RectTransform)transform).rect.width;
             if (parentLayout == null || !parentLayout.childControlWidth)
             {
                 if (Mathf.Abs(viewport.rect.width - colW) > 0.5f) viewport.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, colW);
             }
+        }
+
+        void LateUpdate()
+        {
+            if (viewport == null) return;
+            KeepOrder();
+
+            Largeur();
 
             if (DumpList && !dumped && Time.realtimeSinceStartup >= dumpAt) { dumped = true; Dump(); }
 
@@ -2422,6 +2529,8 @@ namespace CastleStoryFix
             {
                 var c = transform.GetChild(i) as RectTransform;
                 if (c == null || !c.gameObject.activeSelf) continue;
+                var cle = c.GetComponent<LayoutElement>();
+                if (cle != null && cle.ignoreLayout) continue;   // hors mise en page (aperçu de la fiche)
                 count++;
                 if (c != viewport) others += LayoutUtility.GetPreferredHeight(c);
             }
@@ -2432,7 +2541,7 @@ namespace CastleStoryFix
             if (Mathf.Abs(layout.preferredHeight - h) > 0.5f) { layout.preferredHeight = h; layout.minHeight = h; }
 
             // le pointeur (souris ou manette) sur un mod à moitié caché : la liste défile pour le montrer
-            if (contentH > h + 1f) KeepPointerItemVisible();
+            if (contentH > h + 1f) { if (SuivrePointeur) KeepPointerItemVisible(); }
             // tout tient dans la vue : rien ne doit rester décalé (sinon liste vide et plus de défilement)
             else if (Mathf.Abs(content.anchoredPosition.y) > 0.5f) content.anchoredPosition = new Vector2(content.anchoredPosition.x, 0f);
         }
@@ -2821,7 +2930,7 @@ namespace CastleStoryFix
             RecipeEditor ed = head.Recipe;
             var rows = new List<Setting>();
             for (int i = 0; i < ed.Names.Length; i++)
-                rows.Add(new Setting { Kind = Setting.Type.Slider, Recipe = ed, RecipeRow = Setting.RecipeRowKind.Item, RecipeIndex = i, IsInt = true, Min = 0, Max = ed.Max, Title = RecipeEditor.Cap(ed.Names[i]), Description = Txt.T("Quantité. 0 = retiré de la recette.", "Amount. 0 = removed from the recipe.") });
+                rows.Add(new Setting { Kind = Setting.Type.Slider, Recipe = ed, RecipeRow = Setting.RecipeRowKind.Item, RecipeIndex = i, IsInt = true, Min = 0, Max = ed.Max, Title = RecipeEditor.Cap(ed.DisplayName(i)), Description = Txt.T("Quantité. 0 = retiré de la recette.", "Amount. 0 = removed from the recipe.") });
             rows.Add(new Setting { Kind = Setting.Type.Choice, Recipe = ed, RecipeRow = Setting.RecipeRowKind.Pick, Title = Txt.T("Objet à ajouter", "Item to add"), Description = Txt.T("Cliquer pour passer à l’objet suivant.", "Click for the next item.") });
             rows.Add(new Setting { Kind = Setting.Type.Bool, Recipe = ed, RecipeRow = Setting.RecipeRowKind.Add, Title = Txt.T("Ajouter à la recette", "Add to the recipe"), Description = Txt.T("Ajoute l’objet choisi au-dessus (quantité 1).", "Adds the item chosen above (amount 1).") });
             foreach (Setting r in rows)
@@ -3072,6 +3181,7 @@ namespace CastleStoryFix
         // fiche du mod (colonne de droite) : version, auteur, manifeste, dossier du mod
         public string Version, Author, Folder;
         public Manifest Man;
+        internal ModLang.Table Lang;   // libellés traduits du mod (null : ceux du code)
         public List<Setting> Settings = new List<Setting>();
     }
 
@@ -3259,12 +3369,15 @@ namespace CastleStoryFix
         }
     }
 
-    // Recette écrite en clair dans un réglage texte : « 10 planches, 2 engrenages ». L'étiquette
-    // « recipe:nom1|nom2|…|max=99 » donne les ingrédients possibles (au pluriel) et la quantité maximale.
+    // Recette écrite en clair dans un réglage texte : « 10 planks, 2 cogs ». L'étiquette « recipe:nom1|nom2|…|max=99 »
+    // donne les ingrédients possibles (au pluriel) et la quantité maximale. Noms du catalogue partagé (Recipes, en
+    // anglais ou en français) : affichés dans la langue du jeu, relus dans les deux langues, écrits en anglais.
+    // Autres noms (mod tiers) : affichés et écrits tels quels, comme avant 1.29.0.
     public class RecipeEditor
     {
         public readonly ConfigEntryBase Entry;
         public readonly string[] Names;
+        readonly ModRecipes.Ingredient[] cat;               // ingrédient du catalogue de chaque nom (null : nom libre)
         public readonly int Max = 99;
         public bool Open;
         readonly int[] counts;
@@ -3283,6 +3396,8 @@ namespace CastleStoryFix
                 if (part.Trim().Length > 0) names.Add(part.Trim());
             }
             Names = names.ToArray();
+            cat = new ModRecipes.Ingredient[Names.Length];
+            for (int i = 0; i < Names.Length; i++) cat[i] = ModRecipes.Find(Names[i]);
             counts = new int[Names.Length];
         }
 
@@ -3298,10 +3413,20 @@ namespace CastleStoryFix
             return first + (sp < 0 ? "" : name.Substring(sp));
         }
 
+        // nom affiché (langue du jeu) / écrit dans le fichier (anglais pour le catalogue), selon la quantité
+        public string DisplayName(int i) { return DisplayName(i, 2); }
+        string DisplayName(int i, int n) { return cat[i] != null ? cat[i].Name(n) : (n == 1 ? Singular(Names[i]) : Names[i]); }
+        string FileName(int i, int n) { return cat[i] != null ? cat[i].Name(n, false) : (n == 1 ? Singular(Names[i]) : Names[i]); }
+
         int Find(string name)
         {
             string n = Norm(name);
-            for (int i = 0; i < Names.Length; i++) if (Norm(Names[i]) == n || Norm(Singular(Names[i])) == n) return i;
+            ModRecipes.Ingredient ing = ModRecipes.Find(name);
+            for (int i = 0; i < Names.Length; i++)
+            {
+                if (ing != null && cat[i] == ing) return i;
+                if (Norm(Names[i]) == n || Norm(Singular(Names[i])) == n) return i;
+            }
             return -1;
         }
 
@@ -3326,7 +3451,7 @@ namespace CastleStoryFix
         void Save()
         {
             var parts = new List<string>();
-            foreach (int i in order) if (counts[i] > 0) parts.Add(counts[i] + " " + (counts[i] == 1 ? Singular(Names[i]) : Names[i]));
+            foreach (int i in order) if (counts[i] > 0) parts.Add(counts[i] + " " + FileName(i, counts[i]));
             string text = string.Join(", ", parts.ToArray());
             parsedFrom = text;
             try { Entry.BoxedValue = text; }
@@ -3349,7 +3474,7 @@ namespace CastleStoryFix
         {
             Sync();
             var parts = new List<string>();
-            foreach (int i in order) if (counts[i] > 0) parts.Add(counts[i] + " " + (counts[i] == 1 ? Singular(Names[i]) : Names[i]));
+            foreach (int i in order) if (counts[i] > 0) parts.Add(counts[i] + " " + DisplayName(i, counts[i]));
             return parts.Count > 0 ? string.Join(", ", parts.ToArray()) : Txt.T("Vide : recette par défaut.", "Empty: default recipe.");
         }
 
@@ -3375,7 +3500,7 @@ namespace CastleStoryFix
             pick = -1;
         }
 
-        public string PickName() { if (pick >= 0 && !Available(pick)) NextPick(); return pick >= 0 ? Cap(Names[pick]) : "—"; }
+        public string PickName() { if (pick >= 0 && !Available(pick)) NextPick(); return pick >= 0 ? Cap(DisplayName(pick)) : "—"; }
 
         public void AddPick()
         {
@@ -3409,7 +3534,8 @@ namespace CastleStoryFix
             foreach (var kv in Chainloader.PluginInfos)
             {
                 PluginInfo info = kv.Value;
-                if (info == null || info.Instance == null || info.Metadata.GUID == "castlestoryfix.modmanager") continue;
+                // le Manager a sa page (version, mises à jour, réglages « Mises à jour ») ; ni interrupteur ni « Mods actifs »
+                if (info == null || info.Instance == null) continue;
                 string key = string.IsNullOrEmpty(info.Location) ? info.Metadata.GUID : info.Location;
                 List<PluginInfo> g;
                 if (!groups.TryGetValue(key, out g)) { groups[key] = g = new List<PluginInfo>(); order.Add(key); }
@@ -3424,20 +3550,33 @@ namespace CastleStoryFix
                 var page = new ModPage
                 {
                     Guid = info.Metadata.GUID,
-                    Title = man != null && !string.IsNullOrEmpty(man.Name) ? man.Name : CleanName(info.Metadata.Name),
+                    Title = man != null && !string.IsNullOrEmpty(man.Name) ? ModLang.Name(man) : CleanName(info.Metadata.Name),
                 };
                 // titres en double entre plugins du groupe : précisés par le nom du plugin
                 var titles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 if (group.Count > 1)
                     foreach (PluginInfo pi in group) foreach (ConfigDefinition def in pi.Instance.Config.Keys) { string tk = def.Section + "|" + def.Key; int c; titles.TryGetValue(tk, out c); titles[tk] = c + 1; }
+                // libellés traduits (lang/<code>.json du dossier du mod, ModLang)
+                string langFolder = man != null && !string.IsNullOrEmpty(man.Folder) ? man.Folder : null;
+                if (langFolder == null) try { langFolder = Path.GetDirectoryName(info.Location); } catch { }
+                ModLang.Table lang = ModLang.For(langFolder);
+                page.Lang = lang;
                 int gi = 0;
                 foreach (PluginInfo pi in (group.Count > 1 ? SortPrimaryFirst(group, info) : group))
                 {
                     foreach (ConfigDefinition def in pi.Instance.Config.Keys)
                     {
+                        if (pi.Metadata.GUID == SelfId && def.Section == Toggles.Section) continue;   // interrupteurs de tous les mods
                         ConfigEntryBase e = pi.Instance.Config[def];
                         Setting s = Describe(e);
                         if (s == null) continue;
+                        if (lang != null)
+                        {
+                            string id = def.Section + "/" + def.Key, tr;
+                            if (lang.Names.TryGetValue(id, out tr)) s.Title = tr;
+                            if (lang.Descriptions.TryGetValue(id, out tr)) s.Description = tr;
+                            if (lang.Formats.TryGetValue(id, out tr)) s.FormatString = tr;
+                        }
                         s.Description = WithDefault(s);
                         s.Section = def.Section;
                         s.Group = gi;
@@ -3445,7 +3584,7 @@ namespace CastleStoryFix
                         {
                             s.Order += gi * 10000; // les réglages de chaque plugin restent groupés
                             int c;
-                            if (titles.TryGetValue(def.Section + "|" + def.Key, out c) && c > 1) s.Title = def.Key + " (" + PartName(pi) + ")";
+                            if (titles.TryGetValue(def.Section + "|" + def.Key, out c) && c > 1) s.Title = s.Title + " (" + PartName(pi) + ")";
                         }
                         page.Settings.Add(s);
                     }
@@ -3459,6 +3598,11 @@ namespace CastleStoryFix
                 page.Summary = "";
                 if (Deps.IsDisabled(page.Guid)) { page.Etat = 2; page.Summary = Txt.T("Désactivé · relancer le jeu", "Disabled · restart the game"); }
                 else if (man != null) { string w = Manifests.Problems(man); if (w.Length > 0) { page.Etat = 1; page.Summary = Court(w); } }
+                if (page.Summary.Length == 0 && man != null)
+                {
+                    Updates.Release maj = Updates.Disponible(man);   // nouvelle version sur GitHub : discret, sous le nom
+                    if (maj != null) page.Summary = Txt.T("Mise à jour ", "Update ") + maj.Version;
+                }
                 AddSections(page);
                 pages.Add(page);
                 foreach (PluginInfo pi in group) seen.Add(pi.Metadata.GUID);
@@ -3469,7 +3613,7 @@ namespace CastleStoryFix
                 if (seen.Contains(man.Id) || man.Id == "castlestoryfix.modmanager") continue;
                 bool off = Deps.IsDisabled(man.Id);
                 string why = off ? "" : Deps.Short(man);
-                var page = new ModPage { Guid = man.Id, Title = string.IsNullOrEmpty(man.Name) ? man.Id : man.Name, Etat = off ? 2 : 1,
+                var page = new ModPage { Guid = man.Id, Title = string.IsNullOrEmpty(man.Name) ? man.Id : ModLang.Name(man), Etat = off ? 2 : 1,
                     Summary = off ? Txt.T("Désactivé", "Disabled") : Court(why.Length > 0 ? why : Txt.T("pas démarré (voir le journal)", "not started (see the log)")) };
                 AddInfo(page, man, man.Version);
                 pages.Add(page);
@@ -3562,7 +3706,7 @@ namespace CastleStoryFix
                     Setting head;
                     if (!heads.TryGetValue(k, out head))
                     {
-                        head = new Setting { Kind = Setting.Type.Header, Section = k, Group = x.Group, SectionKey = page.Guid + "|" + k, Title = path[i], Description = "", Depth = i };
+                        head = new Setting { Kind = Setting.Type.Header, Section = k, Group = x.Group, SectionKey = page.Guid + "|" + k, Title = page.Lang != null ? page.Lang.Section(k, path[i]) : path[i], Description = "", Depth = i };
                         foreach (Setting h in chain) head.Ancestors.Add(h.SectionKey);
                         heads[k] = head;
                         result.Add(head);
@@ -3615,11 +3759,14 @@ namespace CastleStoryFix
 
         // En tête de page : « Mod activé » (l'interrupteur seul) ; version, auteur, description et dépendances vont
         // dans la fiche du mod, à droite des réglages (ModSheet).
+        const string SelfId = "castlestoryfix.modmanager";
+
         static void AddInfo(ModPage page, Manifest man, string version)
         {
             page.Version = version;
             page.Man = man;
             if (man != null) { page.Author = man.Author; page.Folder = man.Folder; }
+            if (page.Guid == SelfId) return;   // le Manager ne se désactive pas lui-même
             var toggle = Describe(Toggles.EntryFor(page.Guid, page.Title));
             if (toggle == null) return;
             toggle.Title = Txt.T("Mod activé", "Mod enabled");

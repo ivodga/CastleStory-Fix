@@ -25,6 +25,7 @@ namespace CastleStoryFix
     public class Dep
     {
         public string Id, Min = "", Name, Reason;
+        internal string Folder; // dossier du mod qui déclare la dépendance (lang/<code>.json : « dependencies », 1.27.0)
     }
 
     static class Deps
@@ -32,7 +33,7 @@ namespace CastleStoryFix
         enum State { Ok, Missing, Disabled, NotStarted, Outdated }
 
         // ---- lecture du manifeste
-        internal static void Parse(JToken list, List<Dep> into, string file)
+        internal static void Parse(JToken list, List<Dep> into, string file, string folder = null)
         {
             if (list == null || list.Type != JTokenType.Array) return;
             foreach (JToken t in list)
@@ -42,6 +43,7 @@ namespace CastleStoryFix
                     Dep d;
                     if (t.Type == JTokenType.String) d = new Dep { Id = (string)t };
                     else d = new Dep { Id = (string)t["id"], Min = (string)t["version"] ?? "", Name = (string)t["name"], Reason = (string)t["reason"] };
+                    d.Folder = folder;
                     if (string.IsNullOrEmpty(d.Id)) continue;
                     into.Add(d);
                 }
@@ -118,12 +120,13 @@ namespace CastleStoryFix
         internal static string NameOf(Dep d)
         {
             Manifest m;
-            if (Manifests.ById.TryGetValue(Thunderstore.Resolve(d.Id), out m) && !string.IsNullOrEmpty(m.Name)) return m.Name;
-            return !string.IsNullOrEmpty(d.Name) ? d.Name : d.Id;
+            if (Manifests.ById.TryGetValue(Thunderstore.Resolve(d.Id), out m) && !string.IsNullOrEmpty(m.Name)) return ModLang.Name(m);
+            string n = ModLang.DepName(d);
+            return !string.IsNullOrEmpty(n) ? n : d.Id;
         }
 
         static string MinText(Dep d) { return string.IsNullOrEmpty(d.Min) ? "" : " " + d.Min + Txt.T(" ou plus", " or later"); }
-        static string Why(Dep d) { return string.IsNullOrEmpty(d.Reason) ? "" : " (" + d.Reason + ")"; }
+        static string Why(Dep d) { string r = ModLang.Reason(d); return string.IsNullOrEmpty(r) ? "" : " (" + r + ")"; }
 
         // ce qui ne va pas pour une dépendance, et quoi faire ; null si elle est en place
         static string Trouble(Dep d, bool required)

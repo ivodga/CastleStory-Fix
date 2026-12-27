@@ -4,8 +4,8 @@
 // description, dependencies ["Auteur-Nom-1.2.3", …]. Le paquet est installé dans plugins\Auteur-Nom\ : son id est
 // ce nom de dossier. Il est relié à son plugin BepInEx (GUID) une fois les plugins chargés (Link) : le plugin dont la
 // DLL est dans le dossier du paquet. Une dépendance « Auteur-Nom » est alors satisfaite par ce plugin ; la dépendance
-// au pack BepInEx (BepInEx-BepInExPack) est toujours satisfaite. icon.png sert d'aperçu (si pas de preview.png) et
-// README.md de texte long dans la fiche du mod.
+// au pack BepInEx (BepInEx-BepInExPack) est toujours satisfaite. icon.png sert d'aperçu (si pas de preview.png) ;
+// README.md (de tout mod) s'ouvre par le bouton « README » de la fiche (ModSheet.cs, ModReadme.cs).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,7 +34,6 @@ namespace CastleStoryFix
                 Description = (string)j["description"] ?? "", Website = (string)j["website_url"] ?? "",
                 Multiplayer = "shared", Folder = folder, File = file, Thunderstore = true,
             };
-            m.Details = Readme(folder);
             JToken deps = j["dependencies"];
             if (deps != null && deps.Type == JTokenType.Array)
                 foreach (JToken t in deps)
@@ -74,35 +73,6 @@ namespace CastleStoryFix
             int dash = id.IndexOf('-');
             string shown = (dash > 0 ? id.Substring(dash + 1) : id).Replace('_', ' ');
             return new Dep { Id = id, Min = min, Name = shown };
-        }
-
-        // README.md du paquet, en texte simple (titres, liens et images retirés), limité pour la fiche
-        static string Readme(string folder)
-        {
-            try
-            {
-                string p = Path.Combine(folder, "README.md");
-                if (!File.Exists(p)) return "";
-                var sb = new StringBuilder();
-                foreach (string raw in File.ReadAllLines(p, Encoding.UTF8))
-                {
-                    string l = raw.Trim();
-                    if (l.StartsWith("![")) continue;                       // images
-                    l = l.TrimStart('#', ' ').Replace("**", "").Replace("__", "").Replace("`", "");
-                    // [texte](lien) -> texte
-                    int a;
-                    while ((a = l.IndexOf("](")) > 0)
-                    {
-                        int o = l.LastIndexOf('[', a), c = l.IndexOf(')', a);
-                        if (o < 0 || c < 0) break;
-                        l = l.Substring(0, o) + l.Substring(o + 1, a - o - 1) + l.Substring(c + 1);
-                    }
-                    sb.Append(l).Append('\n');
-                    if (sb.Length > 1500) { sb.Append("…"); break; }
-                }
-                return sb.ToString().Trim();
-            }
-            catch { return ""; }
         }
 
         // Une fois les plugins chargés : chaque paquet Thunderstore est relié au plugin dont la DLL est dans son dossier.

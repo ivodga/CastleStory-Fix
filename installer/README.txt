@@ -1,4 +1,4 @@
-﻿Castle Story - Mod Manager 1.24.1 (from Castle Story Fix)
+﻿Castle Story - Mod Manager 1.25.1 (from Castle Story Fix)
 ==========================================================
 
 Adds a MODS button to the main menu of Castle Story: every BepInEx mod with its settings, enable/disable,

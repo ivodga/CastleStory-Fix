@@ -21,6 +21,8 @@ the game.
 - **Add mods from a `.zip`**, with path checks, a backup of the previous version and automatic rollback on error.
 - **Dependency and conflict checks**, with minimum versions, shown before you start a game.
 - **Thunderstore packages** (r2modman, Gale) are recognised: their manifest, icon and README are used.
+- **Updates from GitHub:** mods that name their repository are checked once per launch; an *Update* button installs the
+  new release. Only the GitHub API is contacted, nothing else is sent.
 - **Multiplayer check:** players are told when their mods do not match the host's.
 - English and French, following the game's language.
 

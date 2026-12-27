@@ -12,6 +12,8 @@ BepInEx\plugins\CastleStoryFix\<YourMod>\     (or any folder under BepInEx\plugi
   manifest.json        description, dependencies (below)
   preview.png          optional picture shown at the top of the mod sheet (right column), scaled to fit
   changelog.txt        optional, shown by the "What's new" button
+  README.md            optional, shown by the "README" button (Markdown, made readable)
+  lang\fr.json, en.json  optional translated labels (below)
   lua\...              optional Lua overrides (below)
 ```
 
@@ -24,8 +26,9 @@ BepInEx\plugins\CastleStoryFix\<YourMod>\     (or any folder under BepInEx\plugi
   "name": "Your Mod",
   "version": "1.2.0",
   "author": "Your Name",
+  "github": "yourname/yourrepo",
   "description": "One short line (max ~50 characters).",
-  "details": "Optional longer text for the mod sheet.",
+  "details": "Optional longer text, opened by the README button of the mod sheet.",
   "game": "Castle Story 1.1 (BepInEx 5.4)",
   "assembly": "YourMod.dll",
   "requires": [
@@ -45,10 +48,11 @@ BepInEx\plugins\CastleStoryFix\<YourMod>\     (or any folder under BepInEx\plugi
 |---|---|
 | `id` | Your BepInEx plugin GUID. Required. |
 | `name`, `version`, `author` | Shown in the menu. `version` is compared with `requires[].version`. |
-| `description` | Short line under the name. `details` (optional) replaces it in the mod sheet. |
+| `description` | Short line shown in the mod sheet (cut after ~300 characters). `details` (optional): longer text, opened by the **README** button of the sheet when the folder has no `README.md`. |
 | `assembly` | Main DLL of the mod. |
 | `order` | Optional. Position in the MODS list, ascending; mods without it come after, by name. |
 | `website` | Optional. Project page. |
+| `github` | Optional. Your GitHub repository (`"owner/repo"`, or its `https://github.com/...` address). Enables update checks, see below. |
 | `requires` | Mods yours cannot run without. `version` = minimum version. |
 | `optional` | Mods that add something to yours. Missing ones are only listed. |
 | `conflicts` | Mods that must not be installed together with yours (only shown when installed). |
@@ -60,6 +64,52 @@ A dependency entry has `id` (required), `version` (minimum, optional), `name` an
 
 Use normal BepInEx config entries (`Config.Bind`). Each config section becomes a collapsible group on your mod page.
 Keep descriptions short (one sentence); the default value is appended automatically.
+
+## Translated labels: `lang\<code>.json`
+
+Write your config keys, sections, descriptions and manifest in one language (the one of your code), then add one file
+per extra language in a `lang` folder next to your DLL: `lang\fr.json` (game in French) or `lang\en.json` (any other
+language). Only display changes: the keys in the player's `.cfg` file stay the same.
+
+```json
+{
+  "name": "Mod name shown in the list (if it differs in this language).",
+  "description": "Short description shown on the mod sheet.",
+  "details": "Optional long text (README button).",
+  "dependencies": { "castlestoryfix.modmanager": { "name": "Mod Manager", "reason": "Reason shown for this entry." } },
+  "sections": { "Workers": "Ouvriers" },
+  "settings": {
+    "Workers/Alarm": { "name": "Alarme", "description": "One short sentence." },
+    "Tasks/Max zone radius": { "name": "Rayon maximal des zones", "format": "{0} blocs" }
+  }
+}
+```
+
+`sections` keys are section names (or a full nested path `A/B`); `settings` keys are `Section/Key` as in `Config.Bind`;
+`format` replaces the unit of a numeric value (like the `format:` tag); `dependencies` keys are the `id` of a
+`requires`, `optional` or `conflicts` entry of your manifest (its `name` is only shown when that mod is not installed).
+Anything missing falls back to your code. Files are read again on *Refresh*.
+For text your mod shows itself, use `ModLang.T("texte français", "English text")`, or `ModLang.French` / `ModLang.Code`.
+Lua has no direct access: publish a small function from your C# that returns `ModLang.French` (Better IA does it with
+`Project.IsGameFrench()`), and pick the text in Lua.
+
+## Recipes: `ModRecipes` (1.29.0)
+
+A building cost the player can edit is a text setting: `"10 planks, 2 cogs, 1 iron ingot"`. `ModRecipes` binds it with the
+`recipe:` tag (the Mods menu then shows an *Edit* button with one slider per ingredient), reads it, and shows it in the
+game language. The file keeps the English names; the reader also accepts the French ones (`"10 planches, 2 engrenages"`),
+any case, singular or plural, and `Bind` rewrites a French value in English once (same amounts).
+
+```csharp
+ConfigEntry<string> recipe = ModRecipes.Bind(Config, "My tower", "Recipe", "10 planks, 2 cogs", "Building cost.", 40, ModRecipes.DefaultMax);
+KeyValuePair<Type, int>[] cost = ModRecipes.ParseTypes(recipe.Value, ModRecipes.DefaultMax, rejected); // game types + amounts
+string shown = ModRecipes.Display(recipe.Value, (string)recipe.DefaultValue, ModRecipes.DefaultMax); // "10 planches, 2 engrenages" in French
+```
+
+Ingredients (English plural as written in the file): logs, planks, sticks, stones (rubble), stone bricks, clay,
+terracotta, glass, iron ingots, cogs, springs, ropes, fabrics, sulfur. After renaming a setting (value copied from an
+old key), call `ModRecipes.ToEnglish(entry, max)`. A `recipe:` tag listing other names still works as before (names
+shown and written as given).
 
 ## Refresh without restarting: `Refresh()`
 
@@ -88,6 +138,51 @@ with "Mod enabled" on the mod page; it takes effect at the next game start (a lo
 failed imports to `errors`, mods removed from the menu to `removed`. (Folders from 1.23 and earlier, `mods-a-installer`
 and its French subfolders, are renamed at game start.) Remember that a mod is code running with the player's rights: publish your sources.
 
+## Updates from GitHub
+
+With `"github"` in your manifest, the Mod Manager looks for your latest **published GitHub Release** (drafts and
+pre-releases are ignored) once per game launch, in the background, at most every 6 hours by default (player settings:
+*Mises à jour*). It asks only `api.github.com/repos/<owner>/<repo>/releases/latest`, with a User-Agent naming the Mod
+Manager; nothing else is sent. Answers are cached in `BepInEx\config\castlestoryfix.modmanager.updates.json`.
+
+- The release **tag** is the version: `v1.3.0` or `1.3.0`, compared with your manifest `version`. A tag that is not a
+  version number (e.g. `latest-build`) never announces an update.
+- When your release is newer, the MODS list shows *Update x.y.z* under your mod's name, and its sheet an **Update** button.
+- The button downloads a `.zip` **asset** of the release (https, from GitHub only, 100 MB max). With several `.zip`
+  assets, the one whose name contains your mod's folder, DLL or name is chosen, otherwise the first one. GitHub's
+  automatic source archives are never used. Without any `.zip` asset, the button opens the release page.
+- The downloaded `.zip` is installed exactly like **Add (.zip)** (below). It may be the mod folder itself or a full
+  package (`Install.bat`, `installer\`, `mods\<YourMod>\manifest.json`...): the folder whose `manifest.json` has your `id`
+  is installed, the rest is ignored.
+
+### Several mods in one repository (1.28.0)
+
+A modpack can publish all its mods from **one repository**: every mod declares the same `"github"`, and the release
+gets a `versions.json` asset giving each mod its own version (and, optionally, its own `.zip` asset):
+
+```json
+{
+  "format": "csf-versions",
+  "mods": {
+    "yourname.mod1": { "version": "1.4.0", "asset": "YourPack-Mod1.zip" },
+    "yourname.mod2": { "version": "0.3.0" }
+  }
+}
+```
+
+If several installed mods declare the same repository and its latest release has **no** `versions.json`, no update is
+announced for any of them (the release tag is the pack's number, not a mod's).
+
+- Each mod is compared with **its** version in `versions.json` (the release tag no longer counts). A mod missing from
+  the file is never announced.
+- **Update** downloads the mod's `asset` when it is named and attached to the release; otherwise a `.zip` of the
+  release chosen as above (a full package works: only the folder with the mod's `id` is installed); otherwise the
+  release page opens.
+- One extra request per repository and per check (the `versions.json` download), cached with the release answer. If
+  `versions.json` is attached but cannot be read, nothing is announced and it is retried at the next launch.
+- Without `versions.json`, the tag rule above applies to every mod of the repository (unchanged).
+- Castle Story Fix builds this file with `tools/make-versions.py` (`--zips` also makes one zip per mod).
+
 ## Thunderstore packages
 
 Packages made for Thunderstore / r2modman work without changes. A `manifest.json` with `version_number` is read as a
@@ -97,7 +192,8 @@ Thunderstore manifest:
 - `dependencies` (`"Author-Name-1.2.3"`) become required mods with a minimum version; `BepInEx-BepInExPack` is ignored;
 - the package id is its folder name (`plugins\Author-Name\`, as r2modman installs it); once plugins are loaded, the
   package is linked to the BepInEx plugin whose DLL is in that folder, so its settings, switch and dependencies are one mod;
-- `icon.png` is used as the picture when there is no `preview.png`; `README.md` becomes the long text of the mod sheet.
+- a `website_url` pointing to a `github.com` repository enables update checks, like `"github"`;
+- `icon.png` is used as the picture when there is no `preview.png`; the short `description` goes in the mod sheet, and `README.md` opens with its **README** button.
 
 ## Lua overrides
 
@@ -112,6 +208,8 @@ Reference `CastleStoryFix.ModManager.dll` (assembly name `mm`) and declare the d
 
 | Type | Use |
 |---|---|
+| `CastleStoryFix.ModRecipes` | Recipe settings (above): `Bind`, `Parse`, `ParseTypes`, `Display`, `ToEnglish`, `Find`, `Of`, `Format`, `Tag`, `All`. |
+| `CastleStoryFix.ModLang` | Game language: `French`, `Code` ("fr" / "en"), `T(fr, en)`; translated labels from `lang\<code>.json` (above). |
 | `CastleStoryFix.ModIcons` | PNG icons from your mod's `icones` folder: `Load(assembly, file[, template])`, `LoadOrExport(...)`, `ModFolder(assembly)`, `FilePath(folder, file)`, `Export(...)`, `Register(assembly, folder)`. |
 | `CastleStoryFix.Modeling.ModelReader` | Read Atelier models (`Read`, `Parse`, `Find(workshopFile, modFolder, modFile)`, `InWorkshop`, `InFolder`, `TopLevel`). |
 | `CastleStoryFix.Modeling.ModelBuilder` | Build a model under a transform from game pieces (`Build`, `CopyPiece`, `Materials`, `Index`, `ShiftChildren`). |

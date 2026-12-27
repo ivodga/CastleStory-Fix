@@ -4,9 +4,15 @@
 // de « Right: Nothing ». En haut le nom du mod ; puis des cases : version et auteur, description, état (« ✓ Prêt »,
 // ou une case par groupe de dépendances : Nécessite / Optionnel / Incompatible, avec les versions) ; l'aperçu
 // (preview.png du dossier du mod, sinon icon.png des paquets Thunderstore) en haut, dans la place du logo, en miroir du
-// logo du jeu de la colonne de gauche : contenu entier dans la zone, centré, proportions gardées ; en bas « Ouvrir le dossier » et « Nouveautés » (si changelog.txt
-// existe : le texte remplace les cases, un second clic revient à la fiche).
-// Mise à jour seulement quand une page de mod s'ouvre (ModSheet sur chaque page) ou au clic sur « Nouveautés ».
+// logo du jeu de la colonne de gauche : contenu entier dans la zone, centré, proportions gardées. La description est
+// la phrase courte du manifeste. En bas : « README » (si README.md existe, ou « details » dans le manifeste), « Ouvrir
+// le dossier », « Nouveautés » (si changelog.txt existe) : le texte, mis en forme par ModReadme, remplace les cases,
+// un second clic revient à la fiche. Les cases sont dans une zone qui défile (ModList) entre le titre et les boutons :
+// rien ne se tasse ni ne se chevauche, quelle que soit la longueur. Le titre passe à la ligne entre les mots ; un mot
+// trop long pour la largeur réduit la taille du titre (jamais coupé au milieu).
+// Nouvelle version publiée sur GitHub (Updates) : case « Mise à jour x.y.z » sous la version, bouton « Mettre à jour »
+// au-dessus de README (texte de progression pendant le téléchargement, second clic : annulé).
+// Mise à jour seulement quand une page de mod s'ouvre (ModSheet sur chaque page) ou au clic sur un bouton.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,7 +35,8 @@ namespace CastleStoryFix
     public class ModColumn : MonoBehaviour
     {
         const float LargeurMin = 150f;      // en dessous : colonne non montrée
-        const int MaxNouveautes = 700;       // caractères de nouveautés montrés
+        const int MaxDescription = 300;      // caractères de la description courte au plus
+        const int TitreMin = 12;             // taille de police minimale du titre (mot très long)
         const int MaxApercu = 768;           // côté max de la texture d'aperçu gardée en mémoire (≈ 2× l'affichage en 4K)
         const float MargeApercu = 12f;       // marge autour de l'aperçu dans sa zone
         static ModColumn courante;
@@ -42,9 +49,14 @@ namespace CastleStoryFix
         Image apercu;
         RectTransform logoRt;
         ModPage page;
-        string fichierNouveautes;
-        bool nouveautesOuvertes;
-        int idxDossier = -1, idxNouveautes = -1;
+        string fichierNouveautes, fichierLire, texteLire;
+        enum Vue { Fiche, Nouveautes, Lire }
+        Vue vue;
+        int idxDossier = -1, idxNouveautes = -1, idxLire = -1, idxMaj = -1;
+        string formeMaj;                              // état de la mise à jour au dernier dessin (Updates.Changed)
+        ModList liste;
+        RectTransform contenu;                         // zone qui défile : les cases d'information
+        static readonly Dictionary<int, int> taillesTitre = new Dictionary<int, int>();   // taille d'origine du titre (par objet texte)
         readonly List<int> infos = new List<int>();   // cases d'information : sans icône de flèche
         SignalConnection clickConn, popConn;
 
@@ -80,6 +92,11 @@ namespace CastleStoryFix
             col.headerTpl = header; col.caseTpl = kase; col.spacerTpl = spacer; col.boutonTpl = bouton; col.cloner = cloner;
             col.clickConn = cont.OnItemClickSignal.Connect((Action<int>)col.Clic);
             col.popConn = cont.OnPopulateSignal.Connect((Action)col.Peuple);
+            Updates.Changed += col.SurMaj;
+            // cases dans une zone qui défile, juste après le titre ; titre et boutons du bas restent fixes
+            col.contenu = ModList.Build(go, -1);
+            col.liste = go.GetComponent<ModList>();
+            if (col.liste != null) col.liste.SuivrePointeur = false;
 
             // aperçu : image hors des éléments du conteneur et hors de la mise en page, posée dans la zone du haut
             // (Placer) ; couleur d'origine : blanc, matériau UI par défaut
@@ -114,6 +131,7 @@ namespace CastleStoryFix
         {
             clickConn.Disconnect();
             popConn.Disconnect();
+            Updates.Changed -= SurMaj;
             if (courante == this) courante = null;
         }
 
@@ -121,22 +139,25 @@ namespace CastleStoryFix
         {
             ModColumn c = courante;
             if (c == null || p == null) return;
-            if (c.page == p && c.container.items.Count > 0 && !c.nouveautesOuvertes) { c.Verifier(); return; }
+            if (c.page == p && c.container.items.Count > 0 && c.vue == Vue.Fiche) { c.Verifier(); return; }
             c.page = p;
-            c.nouveautesOuvertes = false;
-            c.fichierNouveautes = null;
+            c.vue = Vue.Fiche;
+            c.fichierNouveautes = c.fichierLire = null;
             if (!string.IsNullOrEmpty(p.Folder))
-                foreach (string n in new[] { "changelog.txt" })
-                {
-                    string f = Path.Combine(p.Folder, n);
-                    if (File.Exists(f)) { c.fichierNouveautes = f; break; }
-                }
+            {
+                string f = Path.Combine(p.Folder, "changelog.txt");
+                if (File.Exists(f)) c.fichierNouveautes = f;
+                f = Path.Combine(p.Folder, "README.md");
+                if (File.Exists(f)) c.fichierLire = f;
+            }
+            c.texteLire = c.fichierLire == null && p.Man != null && !string.IsNullOrEmpty(ModLang.Details(p.Man)) ? ModLang.Details(p.Man) : null;
             c.Remplir();
         }
 
         Container.Item Titre(string s)
         {
             Container.Item it = cloner(headerTpl);
+            it.parentTrs = null;
             it.titleText = Txt.LitTitre(s);
             it.localizeTitle = it.titleText;
             it.actionItems = new List<Container.Item.ActionItem>();
@@ -146,6 +167,7 @@ namespace CastleStoryFix
         void Case(List<Container.Item> l, string titre, string sous)
         {
             Container.Item it = cloner(caseTpl);
+            it.parentTrs = contenu;
             it.titleText = Txt.LitTitre(titre);
             it.subtitleText = Txt.Lit(sous ?? "");
             it.localizeTitle = it.titleText;
@@ -160,6 +182,7 @@ namespace CastleStoryFix
         int Bouton(List<Container.Item> l, string titre)
         {
             Container.Item it = cloner(boutonTpl);
+            it.parentTrs = null;
             it.titleText = Txt.LitTitre(titre);
             it.localizeTitle = it.titleText;
             it.containerPopulatorOperation = LegacyBaseMenu.Operation.None;
@@ -172,43 +195,111 @@ namespace CastleStoryFix
         {
             var l = new List<Container.Item>();
             infos.Clear();
-            idxDossier = idxNouveautes = -1;
+            idxDossier = idxNouveautes = idxLire = idxMaj = -1;
+            formeMaj = FormeMaj();
             Manifest m = page.Man;
             l.Add(Titre(page.Title ?? ""));
 
-            if (nouveautesOuvertes)
-            {
-                string s;
-                try { s = File.ReadAllText(fichierNouveautes, System.Text.Encoding.UTF8).Trim(); } catch (Exception e) { s = e.Message; }
-                if (s.Length > MaxNouveautes) s = s.Substring(0, MaxNouveautes) + "…";
-                Case(l, Txt.T("Nouveautés", "What's new"), s);
-            }
+            if (vue == Vue.Nouveautes) Texte(l, Lire(fichierNouveautes, null), Txt.T("Nouveautés", "What's new"));
+            else if (vue == Vue.Lire) Texte(l, Lire(fichierLire, texteLire), page.Title ?? "");
             else
             {
                 string ligne = string.IsNullOrEmpty(page.Version) ? "" : "v" + page.Version;
                 Case(l, ligne.Length > 0 ? ligne : Txt.T("Version inconnue", "Unknown version"), page.Author ?? "");
-                string desc = m != null ? (!string.IsNullOrEmpty(m.Details) ? m.Details : m.Description) : "";
+                CaseMaj(l, m);
+                string desc = m != null ? Court(ModLang.Description(m)) : "";
                 if (!string.IsNullOrEmpty(desc)) Case(l, Txt.T("Description", "Description"), desc);
                 Etat(l, m);
             }
 
             Container.Item sp = cloner(spacerTpl);
+            sp.parentTrs = null;
             sp.actionItems = new List<Container.Item.ActionItem>();
             l.Add(sp);
+            if (vue == Vue.Fiche && m != null && Updates.Disponible(m) != null) idxMaj = Bouton(l, TexteBoutonMaj(m));
+            if (fichierLire != null || texteLire != null) idxLire = Bouton(l, vue == Vue.Lire ? Txt.T("Fiche du mod", "Mod sheet") : "README");
             if (!string.IsNullOrEmpty(page.Folder) && Directory.Exists(page.Folder)) idxDossier = Bouton(l, Txt.T("Ouvrir le dossier", "Open folder"));
-            if (fichierNouveautes != null) idxNouveautes = Bouton(l, nouveautesOuvertes ? Txt.T("Fiche du mod", "Mod sheet") : Txt.T("Nouveautés", "What's new"));
+            if (fichierNouveautes != null) idxNouveautes = Bouton(l, vue == Vue.Nouveautes ? Txt.T("Fiche du mod", "Mod sheet") : Txt.T("Nouveautés", "What's new"));
             // les éléments de la fiche précédente sortent de la liste : leurs objets dessinés sont détruits ici
             // (Container.Populate ne purge que les éléments de la nouvelle liste ; sans ça les fiches s'empilaient)
             Purger();
             container.items = l;
 
             // aperçu
-            string fichierApercu = nouveautesOuvertes ? null : Thunderstore.Preview(page.Folder);
+            string fichierApercu = Thunderstore.Preview(page.Folder);   // aussi sur les vues README et Nouveautés
             Sprite ap = fichierApercu == null ? null : Apercu(fichierApercu);
             apercu.sprite = ap;
             apercu.gameObject.SetActive(ap != null);
             if (container.gameObject.activeInHierarchy) container.Populate(false);
+            if (liste != null) liste.RemettreEnHaut();   // nouvelle fiche ou texte : lecture depuis le haut
             Verifier();
+        }
+
+        // texte long (README, détails, nouveautés) : une case par section
+        void Texte(List<Container.Item> l, string texte, string titre)
+        {
+            List<ModReadme.Section> secs = ModReadme.Sections(texte, titre);
+            if (secs.Count == 0) { Case(l, titre, ""); return; }
+            foreach (ModReadme.Section sec in secs) Case(l, sec.Titre, sec.Texte);
+        }
+
+        static string Lire(string fichier, string sinon)
+        {
+            if (fichier == null) return sinon ?? "";
+            try { return File.ReadAllText(fichier, System.Text.Encoding.UTF8); }
+            catch (Exception e) { return e.Message; }
+        }
+
+        // description courte : une phrase ; au-delà de MaxDescription, coupée entre deux mots
+        static string Court(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Replace("\r", " ").Replace('\n', ' ').Trim();
+            if (s.Length <= MaxDescription) return s;
+            int c = s.LastIndexOf(' ', MaxDescription);
+            return s.Substring(0, c > MaxDescription / 2 ? c : MaxDescription).TrimEnd(',', ';', ' ') + "…";
+        }
+
+        // ---- mises à jour (Updates) : case sous la version, bouton au-dessus de README
+        void CaseMaj(List<Container.Item> l, Manifest m)
+        {
+            if (m == null) return;
+            Updates.Release r = Updates.Disponible(m);
+            if (r != null) { Case(l, Txt.T("Mise à jour ", "Update ") + r.Version, Txt.T("Publiée sur GitHub", "Published on GitHub")); return; }
+            string v = Updates.Installe(m.Id);
+            if (v == null) return;
+            bool moi = string.Equals(m.Id, "castlestoryfix.modmanager", StringComparison.OrdinalIgnoreCase);
+            Case(l, Txt.T("Mise à jour ", "Update ") + v, moi ? Txt.T("Au prochain lancement", "On next launch") : Txt.T("Installée", "Installed"));
+        }
+
+        static string TexteBoutonMaj(Manifest m)
+        {
+            if (!Updates.Telecharge(m.Id)) return Txt.T("Mettre à jour", "Update");
+            int pc = Mathf.RoundToInt(Updates.Progres * 100f);
+            return Txt.T("Téléchargement… ", "Downloading… ") + pc + " %";
+        }
+
+        // ce qui change le contenu de la fiche (pas la progression : elle ne touche que le texte du bouton)
+        string FormeMaj()
+        {
+            Manifest m = page != null ? page.Man : null;
+            if (m == null) return "";
+            Updates.Release r = Updates.Disponible(m);
+            return (r != null ? r.Version : "-") + "|" + Updates.Installe(m.Id) + "|" + Updates.Telecharge(m.Id);
+        }
+
+        // résultat de la vérification ou progression d'un téléchargement : fiche redessinée si son contenu change,
+        // sinon seul le texte du bouton (le défilement reste où il est)
+        void SurMaj()
+        {
+            if (page == null || vue != Vue.Fiche || !isActiveAndEnabled) return;
+            if (FormeMaj() != formeMaj) { Remplir(); return; }
+            Container.Item it = idxMaj >= 0 && idxMaj < container.items.Count ? container.items[idxMaj] : null;
+            if (it == null || it.instance == null || it.instance.title == null || page.Man == null) return;
+            string t = TexteBoutonMaj(page.Man);
+            it.titleText = Txt.LitTitre(t); it.localizeTitle = it.titleText;
+            string vieux = it.instance.title.text ?? "";
+            it.instance.title.text = vieux.Length > 0 && vieux == vieux.ToUpperInvariant() ? t.ToUpperInvariant() : t;
         }
 
         void Purger()
@@ -219,10 +310,14 @@ namespace CastleStoryFix
                     if (it != null && it.isDynamic) it.Purge();
             // objets orphelins éventuels (fiche dessinée avant ce correctif, ou interrompue) : tout ce qui porte un
             // Containee sous la colonne, sauf l'aperçu
-            for (int i = container.transform.childCount - 1; i >= 0; i--)
+            foreach (Transform parent in new[] { container.transform, (Transform)contenu })
             {
-                Transform t = container.transform.GetChild(i);
-                if (t.GetComponent<Containee>() != null && t.gameObject.name.EndsWith(" *")) UnityEngine.Object.DestroyImmediate(t.gameObject);
+                if (parent == null) continue;
+                for (int i = parent.childCount - 1; i >= 0; i--)
+                {
+                    Transform t = parent.GetChild(i);
+                    if (t.GetComponent<Containee>() != null && t.gameObject.name.EndsWith(" *")) UnityEngine.Object.DestroyImmediate(t.gameObject);
+                }
             }
         }
 
@@ -248,12 +343,14 @@ namespace CastleStoryFix
         void Clic(int idx)
         {
             if (idx < 0) return;
+            if (idx == idxMaj && page != null && page.Man != null) { Updates.Telecharger(page.Man, ModManagerPlugin.Instance); return; }
             if (idx == idxDossier && page != null)
             {
                 try { Application.OpenURL(FileUrl(page.Folder)); } catch { }
                 return;
             }
-            if (idx == idxNouveautes && fichierNouveautes != null) { nouveautesOuvertes = !nouveautesOuvertes; Remplir(); }
+            if (idx == idxNouveautes && fichierNouveautes != null) { vue = vue == Vue.Nouveautes ? Vue.Fiche : Vue.Nouveautes; Remplir(); return; }
+            if (idx == idxLire && (fichierLire != null || texteLire != null)) { vue = vue == Vue.Lire ? Vue.Fiche : Vue.Lire; Remplir(); }
         }
 
         // après chaque dessin : pas de flèche sur les cases d'information ; aperçu placé dans la zone du haut
@@ -269,6 +366,31 @@ namespace CastleStoryFix
             }
             Hauteurs();
             Placer();
+        }
+
+        // titre : retour à la ligne entre les mots seulement ; si un mot ne tient pas dans la largeur, taille réduite
+        // (jusqu'à TitreMin) au lieu de le couper. Taille d'origine reprise à chaque fiche (objet texte réutilisé).
+        void AjusterTitre()
+        {
+            Container.Item it = container.items.Count > 0 ? container.items[0] : null;
+            Text t = it != null && it.instance != null ? it.instance.title : null;
+            if (t == null || string.IsNullOrEmpty(t.text)) return;
+            int id = t.GetInstanceID(), orig;
+            if (!taillesTitre.TryGetValue(id, out orig)) { orig = t.fontSize; taillesTitre[id] = orig; }
+            t.resizeTextForBestFit = false;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.fontSize = orig;
+            float largeur = t.rectTransform.rect.width;
+            if (largeur < 1f) return;
+            TextGenerationSettings g = t.GetGenerationSettings(Vector2.zero);
+            g.horizontalOverflow = HorizontalWrapMode.Overflow;
+            g.generateOutOfBounds = true;
+            float ppu = Mathf.Max(0.01f, t.pixelsPerUnit), plusLong = 0f;
+            foreach (string mot in t.text.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                plusLong = Mathf.Max(plusLong, t.cachedTextGeneratorForLayout.GetPreferredWidth(mot, g) / ppu);
+            if (plusLong <= largeur) return;
+            int taille = Mathf.Max(TitreMin, Mathf.FloorToInt(orig * largeur / plusLong * 0.97f));
+            if (taille < orig) t.fontSize = taille;
         }
 
         // zone de l'aperçu : toute la largeur de la colonne, du haut de la colonne au haut du titre (sinon au bas du
@@ -304,8 +426,10 @@ namespace CastleStoryFix
         // cases de la colonne de gauche : sans ça le texte débordait sur la case suivante
         void Hauteurs()
         {
-            if (infos.Count == 0) return;
+            if (liste != null) liste.Largeur();
             LayoutRebuilder.ForceRebuildLayoutImmediate(rt);   // largeurs des textes connues avant le calcul
+            AjusterTitre();
+            if (infos.Count == 0) return;
             bool change = false;
             foreach (int i in infos)
             {
