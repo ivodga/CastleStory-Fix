@@ -1,6 +1,6 @@
 // Castle Story Fix - Atelier (BepInEx 5 + Harmony, .NET 3.5)
 //
-// 3D model editor opened from the main menu (ATELIER button, or Ctrl + F12).
+// 3D model editor opened from the main menu (ATELIER button; 1.11.1: no more keyboard shortcut).
 // Game meshes are assembled (catalogue on the left), placed, rotated and resized, then the
 // model is saved as JSON in BepInEx\CSF_Modeles\ so that the mods read it back.
 // Only the meshes and materials of the game models are copied: no game script is instantiated.
@@ -23,7 +23,7 @@ using CastleStoryFix.Modeling;
 
 namespace CastleStoryFix.Atelier
 {
-    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.11.0")]
+    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.11.1")]
     [BepInDependency("castlestoryfix.modmanager", "1.27.0")] // shared reader of the Atelier models (CastleStoryFix.Modeling, character bones since 1.11.0: "bone", "bones", BonePose) and translated labels (ModLang, 1.27.0)
     public class AtelierPlugin : BaseUnityPlugin
     {
@@ -36,17 +36,18 @@ namespace CastleStoryFix.Atelier
             Settings.Bind(Config);
             UiScale = Settings.UiScale;
             StartCoroutine(MenuButton.Loop());
-            Log.LogInfo("Workshop ready (WORKSHOP button of the main menu, or Ctrl + F12)");
+            Log.LogInfo("Workshop ready (WORKSHOP button of the main menu)");
         }
 
         void OnDestroy() { MenuButton.Stop(); }
 
-        // Ctrl + F12: the editor. Access to the editor is in its own method: if its type does not load, the error
-        // is caught here once (with its cause in the log) instead of being thrown again every frame.
+        // The editor, from the menu button only (1.11.1: the Ctrl + F12 shortcut is removed, it also opened another
+        // mod's bug report). Access to the editor is in its own method: if its type does not load, the error is caught
+        // here once (with its cause in the log).
         static bool broken;
-        void Update()
+        internal static void TryOpen()
         {
-            if (broken || !Input.GetKeyDown(KeyCode.F12) || !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) return;
+            if (broken) return;
             try { OpenEditor(); }
             catch (Exception e) { broken = true; Log.LogError("Workshop: editor unavailable\n" + e); Diagnose(); }
         }
@@ -100,7 +101,7 @@ namespace CastleStoryFix.Atelier
                 try { Tick(); }
                 catch (Exception e)
                 {
-                    AtelierPlugin.Log.LogWarning("Workshop: menu button not added (Ctrl + F12 still works)\n" + e);
+                    AtelierPlugin.Log.LogWarning("Workshop: menu button not added\n" + e);
                     yield break;
                 }
             }
@@ -148,7 +149,7 @@ namespace CastleStoryFix.Atelier
 
         static void OnClick(int idx)
         {
-            if (cont != null && idx >= 0 && idx < cont.items.Count && cont.items[idx] == btn) Workshop.Open();
+            if (cont != null && idx >= 0 && idx < cont.items.Count && cont.items[idx] == btn) AtelierPlugin.TryOpen();
         }
 
         static Transform cachedMain;
