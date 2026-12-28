@@ -1,0 +1,21 @@
+{
+  "id": "castlestoryfix.atelier",
+  "name": "Workshop",
+  "version": "1.11.0",
+  "author": "Castle Story Fix",
+  "github": "ivodga/CastleStory-Fix",
+  "description": "3D model and animation editor.",
+  "game": "Castle Story 1.1 (BepInEx 5.4)",
+  "assembly": "CastleStoryFix.Atelier.dll",
+  "requires": [
+    {
+      "id": "castlestoryfix.modmanager",
+      "version": "1.27.0",
+      "name": "Mod Manager",
+      "reason": "Atelier model reader (character bones), translated labels"
+    }
+  ],
+  "optional": [],
+  "conflicts": [],
+  "multiplayer": "local"
+}

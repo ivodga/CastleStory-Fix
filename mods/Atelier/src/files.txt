@@ -1,0 +1,11 @@
+Rig.cs
+Anim.cs
+Atelier.cs
+Workshop.cs
+Settings.cs
+Clipboard.cs
+AnimTools.cs
+CfgRename.cs
+Characters.cs
+AnimMode.cs
+AnimAttach.cs

@@ -1,0 +1,10 @@
+{
+  "name": "Atelier",
+  "description": "Éditeur de modèles 3D et d’animations.",
+  "dependencies": {
+    "castlestoryfix.modmanager": { "reason": "lecteur des modèles de l’Atelier (os des personnages), libellés traduits" }
+  },
+  "settings": {
+    "Interface/Size": { "name": "Taille", "description": "Taille de l’interface (0 : automatique)." }
+  }
+}
