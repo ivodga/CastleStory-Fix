@@ -111,6 +111,26 @@ terracotta, glass, iron ingots, cogs, springs, ropes, fabrics, sulfur. After ren
 old key), call `ModRecipes.ToEnglish(entry, max)`. A `recipe:` tag listing other names still works as before (names
 shown and written as given).
 
+## Building in stages: `BuildStages` (1.30.0)
+
+A blueprint made from an Atelier model can show its parts as the resources come in, like the game's catapult. Each
+stage is a group of the model (its name, any case) tied to a recipe resource. `Whole`: the group appears when all of
+that resource is delivered. `Progressive`: its parts appear one by one (default order: from the bottom, then back to
+front, then left to right; or pass your own `order`, part id → rank). Only the blueprint's owner sees the stages, like
+the game.
+
+```csharp
+using CastleStoryFix.Modeling;
+
+// renderers: the list you give to the blueprint's StateRenderer._renderers (renderers added after it are never staged)
+BuildStages.Register(BlueprintKey.Name, model.Parts, renderers, new[] {
+    new BuildStage("Chassis", typeof(PlankBlock), StageMode.Progressive),
+    new BuildStage("Wheels", typeof(Cog)) }, recipe, Logger, "My tower");
+BuildStages.UpdateRecipe(BlueprintKey.Name, newRecipe);   // after a recipe setting changed (Refresh)
+```
+
+Call `Register` again when the blueprint is rebuilt (hot reload). The game hooks are installed at the first call only.
+
 ## Refresh without restarting: `Refresh()`
 
 Declare on your plugin class:
@@ -202,6 +222,18 @@ Files under `lua\` mirror the game's `Info\Lua` folder, without touching the gam
 - `lua\<path>` replaces the game file;
 - `lua\<path>.append` is inserted into the game file just before its final `return`.
 
+## What goes in the Mod Manager
+
+The Mod Manager only takes code that is shared by at least two mods **and** tied to its role: the MODS menu, loading
+the mods, Atelier models and the buildings made from them, languages, recipes. A gameplay mechanism of one mod stays in
+that mod. Each addition is a separate file, isolated (an error in it turns that feature off, never the MODS menu nor
+the game), and costs nothing as long as no mod uses it.
+
+*Français :* le Mod Manager n'accueille que du code partagé par au moins deux mods **et** lié à son rôle (menu MODS,
+chargement des mods, modèles de l'Atelier et bâtiments construits à partir d'eux, langues, recettes). Un mécanisme de
+gameplay propre à un mod reste dans ce mod. Chaque ajout est un fichier séparé, isolé, sans coût tant qu'aucun mod ne
+l'utilise.
+
 ## Public API (assembly `mm`)
 
 Reference `CastleStoryFix.ModManager.dll` (assembly name `mm`) and declare the dependency in your manifest.
@@ -215,6 +247,7 @@ Reference `CastleStoryFix.ModManager.dll` (assembly name `mm`) and declare the d
 | `CastleStoryFix.Modeling.ModelBuilder` | Build a model under a transform from game pieces (`Build`, `CopyPiece`, `Materials`, `Index`, `ShiftChildren`). |
 | `CastleStoryFix.Modeling.MeshMerge` | Merge built pieces into a few meshes (`Merge`). |
 | `CastleStoryFix.Modeling.ModelAssets`, `MineralAssets`, `MatLook`, `ModelIO`, `BonePose` | Game piece lookup, materials/colours, JSON format helpers. |
+| `CastleStoryFix.Modeling.BuildStages` + `BuildStage`, `StageMode` | Blueprints that build in stages (above): `Register`, `UpdateRecipe`. |
 | `CastleStoryFix.Modeling.HotReload` + `ReloadableModel` | Rebuild your placed objects when the player edits a model in the Atelier. |
 | `CastleStoryFix.Modeling.ModelReloading` | `Reloading` event, `Key`, `Fingerprint`. |
 
