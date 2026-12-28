@@ -1,0 +1,41 @@
+--Castle Story Fix - Better IA: tooltips of the - / + buttons for the number of Bricktrons on a task.
+--The game only reads its tooltips from its own files (LUI/Article/Tooltip) and prepares their windows only
+--once at load: ours are added to its catalogue right after its own files.
+--Text in French or English, following the game language (Project.IsGameFrench, published by Better IA).
+do
+local _csf_LoadAllTooltipsCrew = _t._LoadAllTooltips
+_t._LoadAllTooltips =
+	function(self, co)
+		_csf_LoadAllTooltipsCrew(self, co)
+		local ok, err = pcall(function()
+			if self.Tooltip == nil then return end
+			self.Task = self.Task or {}
+			self.Task.Crew = self.Task.Crew or {}
+			self.Tooltip._toFilepath = self.Tooltip._toFilepath or {}
+			self.Path = self.Path or {}
+			local function add(key, text)
+				if self.Task.Crew[key] ~= nil then return end
+				local f = function()
+					return { { type = "MiniLabel", Text = text } }
+				end
+				self.Task.Crew[key] = f
+				self.Tooltip._toFilepath[f] = "CastleStoryFix/BetterIA/Task_Crew_" .. key .. ".lua"
+				table.insert(self.Tooltip, f)
+				self.Path[f] = { "Task", "Crew", key }
+			end
+			local function french()
+				return Project.IsGameFrench == nil or Project.IsGameFrench()
+			end
+			add("Lower", function()
+				if french() then return "Une place de moins pour les Bricktrons sur cette tâche." end
+				return "One less spot for Bricktrons on this task."
+			end)
+			add("Raise", function()
+				local cap = Project.GetTaskCrewCap ~= nil and Project.GetTaskCrewCap() or 8
+				if french() then return "Une place de plus pour les Bricktrons sur cette tâche (" .. tostring(cap) .. " au maximum)." end
+				return "One more spot for Bricktrons on this task (" .. tostring(cap) .. " at most)."
+			end)
+		end)
+		if not ok then print("Castle Story Fix - Better IA: Bricktrons-per-task tooltips unavailable\n" .. tostring(err)) end
+	end
+end

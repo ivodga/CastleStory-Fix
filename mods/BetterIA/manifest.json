@@ -1,0 +1,28 @@
+{
+  "id": "castlestoryfix.betteria",
+  "order": 1,
+  "name": "Better IA",
+  "version": "1.41.1",
+  "author": "Castle Story Fix",
+  "github": "ivodga/CastleStory-Fix",
+  "description": "Smarter workers and archers, smoother game.",
+  "game": "Castle Story 1.1 (BepInEx 5.4)",
+  "assembly": "CastleStoryFix.BetterIA.dll",
+  "requires": [
+    {
+      "id": "castlestoryfix.modmanager",
+      "version": "1.27.0",
+      "name": "Mod Manager",
+      "reason": "Lua scripts of the mod added to the game, translated labels"
+    }
+  ],
+  "optional": [],
+  "conflicts": [
+    {
+      "id": "castlestoryfix.hivemind",
+      "name": "Hive mind (former separate mod)",
+      "reason": "the task dispatch would run twice; Better IA's stays off"
+    }
+  ],
+  "multiplayer": "local"
+}

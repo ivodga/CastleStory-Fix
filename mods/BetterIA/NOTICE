@@ -1,0 +1,19 @@
+Castle Story Fix - Better IA
+Copyright (C) 2026 Ivodka_
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Lesser General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See COPYING.LESSER, which supplements the
+GNU General Public License version 3 in COPYING.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Credits for ideas (no code copied): the check of the created objects' folder (src/PerfFactory.cs) and
+growing the memory ahead of time (src/MemoryMargin.cs) were first done by KiwiSavage's "Performance"
+mod, Castle Story Rework (https://github.com/KiwiSavage/CastleStoryRework, MIT).
+
+The Bricktrons-per-task feature (src/TaskCrew.cs) comes from the former "Task Crew Plus" mod by
+Vladimir, reworked and merged here by Ivodka_.
+
+Castle Story is a trademark of Sauropod Studio. This mod is not official and contains no game file.

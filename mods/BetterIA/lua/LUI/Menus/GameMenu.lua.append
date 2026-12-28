@@ -1,0 +1,167 @@
+------- ============================================================
+------- Castle Story Fix - Better IA (tasks, former Task Crew Plus): window of the selected task
+------- "Bricktrons" column:  [-] [assigned / maximum] [+]
+------- The buttons change the task capacity through the game's commands
+------- (Project.AddFreeAgentSlot / RemoveFreeAgentSlot). The column is
+------- added right after the priority one.
+------- ============================================================
+
+-- limit read every time (Better IA setting, 8 like the game by default)
+local function _csf_crewCap()
+	if Project.GetTaskCrewCap ~= nil then return Project.GetTaskCrewCap() end
+	return 8
+end
+
+------- task.crew.section
+do
+local h = SectionHandle.New()
+h.Visible = ||Data.Project:IsSelectedNotOfTypeIdle()
+h.Label = ||"Bricktrons"
+h.LabelColor = ||CastleYellow
+h.ev_refresh = Event.New()
+h.ev_onLoad = Event.New()
+
+_m.onSetSelectedProject:AddListener(||h.ev_refresh:Invoke())
+
+_m.sh.crew = h
+end
+
+------- task.crew.divider (small separator between "Priority" and "Bricktrons", like the game)
+do
+local h = ButtonHandle.New()
+h.Visible = ||Data.Project:IsSelectedNotOfTypeIdle()
+h.ev_refresh = Event.New()
+
+_m.onSetSelectedProject:AddListener(||h.ev_refresh:Invoke())
+
+_m.dh.crew = h
+end
+
+------- task.actions.lowerCrew
+do
+local h = ButtonHandle.New()
+h.Visible = ||true
+h.Icon = ||IconKeys.UI_Minus:Get64()
+h.IconSize = ||32
+h.TooltipPath = ||{"Task", "Crew", "Lower"}
+h.IconColor = function()
+	if not Data.Project:HasSelected() then return _colorGray end
+	local project = Data.Project:GetSelected()
+	return Project.GetMaxCrewCount(project) > 0 and CastleYellow or _colorGray
+end
+h.OnAction = function()
+	if UIGame.IsPaused() then return end
+	if not Data.Project:HasSelected() then return end
+	local project = Data.Project:GetSelected()
+	if Project.GetMaxCrewCount(project) <= 0 then return end
+	Project.RemoveFreeAgentSlot(project)
+	_m.sh.crew.ev_refresh:Invoke()
+end
+h.ev_refresh = Event.New()
+
+_m.onSetSelectedProject:AddListener(||h.ev_refresh:Invoke())
+_m.onBricktronPopChanged:AddListener(||h.ev_refresh:Invoke())
+_m.sh.crew.ev_onLoad:AddListener(function(m, sh) m.AddMenuHandleToggle(h, sh) end)
+
+_m.mg.projectContext:AddChild(h)
+_m.bh.crewLower = h
+end
+
+------- task.actions.crewCount
+do
+local h = ButtonHandle.New()
+h.Visible = ||true
+h.IconSize = ||32
+h.IconColor = ||Color.New(0, 0, 0, 0)
+h.CountColor = ||CastleYellow
+h.CountFontSize = ||10
+h.CountAlignment = ||Alignment.MiddleCenter
+h.HoverColor = ||Color.New(0, 0, 0, 0)
+h.Count = function()
+	if not Data.Project:HasSelected() then return "" end
+	local project = Data.Project:GetSelected()
+	return tostring(Project.GetCrewCount(project)) .. " / " .. tostring(Project.GetMaxCrewCount(project))
+end
+h.hasNoHover = true
+h.ev_refresh = Event.New()
+
+_m.onSetSelectedProject:AddListener(||h.ev_refresh:Invoke())
+_m.onBricktronPopChanged:AddListener(||h.ev_refresh:Invoke())
+_m.sh.crew.ev_onLoad:AddListener(function(m, sh) m.AddMenuHandleToggle(h, sh) end)
+
+_m.mg.projectContext:AddChild(h)
+_m.bh.crewCount = h
+end
+
+------- task.actions.raiseCrew
+do
+local h = ButtonHandle.New()
+h.Visible = ||true
+h.Icon = ||IconKeys.UI_Plus:Get64()
+h.IconSize = ||32
+h.TooltipPath = ||{"Task", "Crew", "Raise"}
+h.IconColor = function()
+	if not Data.Project:HasSelected() then return _colorGray end
+	local project = Data.Project:GetSelected()
+	return Project.GetMaxCrewCount(project) < _csf_crewCap() and CastleYellow or _colorGray
+end
+h.OnAction = function()
+	if UIGame.IsPaused() then return end
+	if not Data.Project:HasSelected() then return end
+	local project = Data.Project:GetSelected()
+	if Project.GetMaxCrewCount(project) >= _csf_crewCap() then return end
+	Project.AddFreeAgentSlot(project)
+	_m.sh.crew.ev_refresh:Invoke()
+end
+h.ev_refresh = Event.New()
+
+_m.onSetSelectedProject:AddListener(||h.ev_refresh:Invoke())
+_m.onBricktronPopChanged:AddListener(||h.ev_refresh:Invoke())
+_m.sh.crew.ev_onLoad:AddListener(function(m, sh) m.AddMenuHandleToggle(h, sh) end)
+
+_m.mg.projectContext:AddChild(h)
+_m.bh.crewRaise = h
+end
+
+------- Column added right after the priority (section created by the game;
+------- its ev_onLoad comes when the window has registered the section).
+do
+local function _csf_addCrewSection(m)
+	if not m or not m.sections then return end
+	if m.sections[_m.sh.crew] then return end
+	if m.AddDivider ~= nil and _m.dh ~= nil and _m.dh.crew ~= nil then m.AddDivider(_m.dh.crew) end
+	m.AddSection(_m.sh.crew)
+end
+
+if _m.sh.priority ~= nil and _m.sh.priority.ev_onLoad ~= nil then
+	_m.sh.priority.ev_onLoad:AddListener(function(m, sh) _csf_addCrewSection(m) end)
+end
+
+-- Fallback: priority section already registered before this file.
+local popup = _m.menu_popup
+if popup ~= nil and popup.sections ~= nil and _m.sh.priority ~= nil and popup.sections[_m.sh.priority] ~= nil then
+	_csf_addCrewSection(popup)
+end
+end
+
+-- Castle Story Fix - Better IA: "Cleanup" (pick up debris) filed under "Maintenance Tasks", after
+-- "Repair", instead of the harvests. The game places its buttons in the order of the onLoad listeners: a listener
+-- placed first wraps the menu's button adding and changes the section of the "Cleanup" button.
+do
+if _m.mh ~= nil and _m.mh.newTask ~= nil and _m.sh ~= nil and _m.sh.newRepairTask ~= nil and _m.bh ~= nil and _m.bh.newCleanupTask ~= nil then
+local front = function(m)
+	if m == nil or m.AddMenuHandleToggle == nil or m.CSF_CleanupWrapped then return end
+	local orig = m.AddMenuHandleToggle
+	m.CSF_CleanupWrapped = true
+	m.AddMenuHandleToggle = function(mh, sh)
+		if mh ~= nil and mh == _m.bh.newCleanupTask then sh = _m.sh.newRepairTask end
+		return orig(mh, sh)
+	end
+end
+local ev = _m.mh.newTask.onLoad
+if ev.listeners ~= nil then
+	table.insert(ev.listeners, 1, front)
+	ev.listeners[front] = nil
+end
+end
+end

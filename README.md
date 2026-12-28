@@ -7,6 +7,7 @@ Mods for [Castle Story](https://store.steampowered.com/app/227860/Castle_Story/)
 |---|---|
 | [Mod Manager](mods/ModManager) | In-game **MODS** menu: settings, on/off, dependencies, install from `.zip`, updates from GitHub. Required by the other mods. |
 | [Workshop (Atelier)](mods/Atelier) | In-game 3D model and animation editor; the models are read by the other mods. |
+| [Better IA](mods/BetterIA) | Smarter workers and archers (hive mind, alarm, bigger crews), and many performance fixes. |
 
 More mods of the Castle Story Fix modpack will be added here.
 

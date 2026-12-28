@@ -1,0 +1,62 @@
+{
+  "description": "Ouvriers et archers plus malins, jeu plus fluide.",
+  "dependencies": {
+    "castlestoryfix.modmanager": {
+      "reason": "scripts Lua du mod ajoutés au jeu, libellés traduits"
+    },
+    "castlestoryfix.hivemind": {
+      "name": "Hive mind (ancien mod séparé)",
+      "reason": "la répartition des tâches passerait deux fois ; celle de Better IA reste éteinte"
+    }
+  },
+  "sections": {
+    "Performance": "Performances",
+    "Workers": "Ouvriers",
+    "Archers": "Archers",
+    "Tasks": "Tâches"
+  },
+  "settings": {
+    "Performance/Garbage collector tweaks": {
+      "name": "Réglages du ramasse-miettes",
+      "description": "Expérimental : moins de nettoyages mémoire (modifie les valeurs du moteur). Soupçonné de crashs en quittant une partie."
+    },
+    "Performance/Optimizations": {
+      "name": "Optimisations",
+      "description": "Toutes les optimisations du mod."
+    },
+    "Performance/Shadow distance": {
+      "name": "Distance des ombres",
+      "description": "Plus d’ombres au-delà. Moins loin = plus rapide."
+    },
+    "Performance/Shadow cascades": {
+      "name": "Cascades des ombres",
+      "description": "Moins = plus rapide, ombres proches moins nettes."
+    },
+    "Workers/HiveMind": {
+      "name": "HiveMind",
+      "description": "Chaque ouvrier reçoit sa propre tâche, sans doublon."
+    },
+    "Workers/Alarm": {
+      "name": "Alarme",
+      "description": "À l’alarme, lâcher tout et s’équiper au plus près."
+    },
+    "Archers/Shoot without moving": {
+      "name": "Tirer sans bouger",
+      "description": "L’archer tire depuis sa place au lieu d’avancer."
+    },
+    "Tasks/Max Bricktrons per task": {
+      "name": "Nombre maximal de Bricktrons",
+      "description": "Bricktrons au plus par tâche."
+    },
+    "Tasks/Max zone radius": {
+      "name": "Rayon maximal des zones",
+      "description": "Rayon au plus d’une zone de tâche ronde.",
+      "format": "{0} blocs"
+    },
+    "Performance/Memory margin": {
+      "name": "Marge de mémoire",
+      "description": "Mémoire libre gardée prête en partie, moins de nettoyages. -1 = automatique, 0 = désactivé.",
+      "format": "{0} Mo"
+    }
+  }
+}

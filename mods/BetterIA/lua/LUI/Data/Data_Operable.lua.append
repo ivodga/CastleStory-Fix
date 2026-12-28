@@ -1,0 +1,27 @@
+--Castle Story Fix - Better IA: selecting a workbench in a single notification (less stutter).
+--On every selection (or deselection) of a workbench, the game updated the loop, the queue and the content by
+--raising their events, then ev_onSetSelected. GetQueue() and GetContent() return a new table on
+--every call: ev_onSetQueue and ev_onSetContent therefore always fired, and each workbench button was
+--refreshed 2 to 4 times in a row, the first times with a half-updated state.
+--Here, during a selection only, the loop, the queue and the content are read the same way (same calls, same
+--order) but without their events, then ev_onSetSelected fires alone. All subscribers of ev_onSetQueue,
+--ev_onSetContent and ev_onSetIsQueueLooping (GameMenu.lua, "operable" section) are the same Refresh function
+--as their subscription to ev_onSetSelected: the last refresh, the one that stays on screen, is identical.
+--Outside a selection (queue, loop or content changing with the menu open), OnSetQueue / OnSetContent /
+--OnSetIsQueueLooping are not touched: game behaviour.
+--1.41.1: the game's own OnSetSelected is kept and called (wrapped), with these three events muted for its duration,
+--instead of a copy of its body: other mods that retouch that function in memory (e.g. a mod that gives a modded
+--workbench its own operable type through _getSelectedType) keep their change, and the game's line stays unique.
+do
+local CSF_GameOnSetSelected = _t.OnSetSelected
+local CSF_Mute = { Invoke = function() end }
+_t.OnSetSelected =
+	function(self)
+		if self._getSelected == CraftingStation.GetSelected() then return end
+		local q, c, l = self.ev_onSetQueue, self.ev_onSetContent, self.ev_onSetIsQueueLooping
+		self.ev_onSetQueue, self.ev_onSetContent, self.ev_onSetIsQueueLooping = CSF_Mute, CSF_Mute, CSF_Mute
+		local ok, err = pcall(CSF_GameOnSetSelected, self)
+		self.ev_onSetQueue, self.ev_onSetContent, self.ev_onSetIsQueueLooping = q, c, l
+		if not ok then error(err, 0) end
+	end
+end
