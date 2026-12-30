@@ -15,16 +15,6 @@
 // filled once, in the same order as the game's last pass (parent then children). An element whose parent
 // is hidden stays filled, as the game did. Also applies in a game, at every menu refresh.
 // Covered by the "Optimizations" setting (can be turned off if a menu displays badly).
-//
-// 1.41.2: a kept element starts again with the geometry of a NEW one. The game destroys the old element and makes a
-// copy of its template (BasePanel.Request: Release then Factory.Instantiate), so the sub-menu always got an element
-// with the template's size. Kept as is, it carried the size it had been given in its previous place: in the game's
-// bottom window (Menu_Popup.lua "TooltipMenu.lyt", fitted to the SUM of its children's widths by
-// ContentSizeFitterPlus), the crystal's "Population" and "Energy" sections came in at 990 and 790 px instead of 0 (log
-// of 30 December 2026, Military Plus panel trace), the window took 1844 px, then gave the excess to the "Next
-// Bricktron" bar, its only flexible part, for the whole game (setting off: 0 px, then 368 px, the right size). Now the
-// kept element's RectTransform gets the template's anchors, pivot, size and scale, position zero and no rotation,
-// like the copy the game would have made; nothing else changes (same element, same children, filled as before).
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -41,7 +31,7 @@ namespace CastleStoryFix
         static ConfigEntry<bool> active;
         static int depth;
         static readonly HashSet<BasePanel> made = new HashSet<BasePanel>();
-        static int skipped, created, passes, reset;
+        static int skipped, created, passes;
         static float nextLog;
         Harmony harmony;
 
@@ -216,8 +206,8 @@ namespace CastleStoryFix
                     if (skipped >= 500 && Time.realtimeSinceStartup >= nextLog)
                     {
                         nextLog = Time.realtimeSinceStartup + 30f;
-                        BetterIAPlugin.Log.LogInfo("Menus built only once: " + created + " element(s) created, " + skipped + " duplicate creation(s) avoided (" + reset + " given back the size of a new element) in " + passes + " opening(s)");
-                        skipped = 0; created = 0; passes = 0; reset = 0;
+                        BetterIAPlugin.Log.LogInfo("Menus built only once: " + created + " element(s) created, " + skipped + " duplicate creation(s) avoided in " + passes + " opening(s)");
+                        skipped = 0; created = 0; passes = 0;
                     }
                 }
                 catch { }
@@ -233,55 +223,10 @@ namespace CastleStoryFix
             {
                 if (depth <= 0 || active == null || !active.Value) return true;
                 __state = __instance.BaseInstance;
-                if (__state != null && made.Contains(__instance)) { skipped++; AsNew(__instance, __state); return false; }
+                if (__state != null && made.Contains(__instance)) { skipped++; return false; }
             }
             catch { }
             return true;
-        }
-
-        // 1.41.2: the kept element's geometry back to its template's, as the game's new copy would have it
-        static Func<BasePanel, Brix.External.Factories.Factory.AssetKey> keyOf;
-        static bool keyTried;
-        static void AsNew(BasePanel panel, BasePanelComponent kept)
-        {
-            try
-            {
-                if (!keyTried)
-                {
-                    keyTried = true;
-                    MethodInfo g = AccessTools.PropertyGetter(typeof(BasePanel), "AssetKey");
-                    // review: a DynamicMethod with callvirt, so that each panel kind's own AssetKey is read (virtual
-                    // dispatch certain on the game's Mono; the getter is protected: skipVisibility)
-                    if (g != null)
-                    {
-                        var dm = new System.Reflection.Emit.DynamicMethod("CSF_PanelAssetKey", typeof(Brix.External.Factories.Factory.AssetKey), new[] { typeof(BasePanel) }, typeof(FastMenusModule).Module, true);
-                        var il = dm.GetILGenerator();
-                        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
-                        il.Emit(System.Reflection.Emit.OpCodes.Callvirt, g);
-                        il.Emit(System.Reflection.Emit.OpCodes.Ret);
-                        keyOf = (Func<BasePanel, Brix.External.Factories.Factory.AssetKey>)dm.CreateDelegate(typeof(Func<BasePanel, Brix.External.Factories.Factory.AssetKey>));
-                    }
-                    if (keyOf == null) BetterIAPlugin.Log.LogWarning("Menus built only once: element template not readable, kept elements keep their size");
-                }
-                if (keyOf == null || kept == null) return;
-                Brix.External.Factories.Factory.AssetKey key = keyOf(panel);
-                if (key == null || !Brix.External.Factories.Factory.Exist(key)) return;   // checked first: no exception per element
-                GameObject t = Brix.External.Factories.Factory.Peek(key);
-                RectTransform src = t != null ? t.transform as RectTransform : null;
-                RectTransform dst = kept.transform as RectTransform;
-                if (src == null || dst == null) return;
-                dst.anchorMin = src.anchorMin;
-                dst.anchorMax = src.anchorMax;
-                dst.pivot = src.pivot;
-                dst.sizeDelta = src.sizeDelta;
-                // review: the game's copy is made at the origin (Factory.Instantiate(asset, zero, identity)) then put
-                // under its factory folder at the origin: position zero and no rotation, not the template's own
-                dst.anchoredPosition3D = Vector3.zero;
-                dst.localRotation = Quaternion.identity;
-                dst.localScale = src.localScale;
-                reset++;
-            }
-            catch { }
         }
 
         static void RequestPostfix(BasePanel __instance, BasePanelComponent __state, bool __runOriginal)
