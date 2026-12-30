@@ -508,6 +508,50 @@ namespace CastleStoryFix.Atelier
                 : "Pose pasted" + (seats.Count > 0 ? " on " + seats.Count + " bricktron(s)" : "") + (objs > 0 ? (seats.Count > 0 ? " and " : " on ") + objs + " object(s)" : "") + " at " + ModelIO.Fmt(animTime) + " s.");
         }
 
+        // ---------------------------------------------------------------- 1.12.0: copy / paste ONE bone (Ctrl+Shift+C, Ctrl+Shift+V)
+        // The rotation of the selected bone at the current instant (its key there, or its pose between two keys),
+        // pasted on the selected bones (of any bricktron of the model) as a key at the current instant. Rotation
+        // only: a bone's position and scale are its place in the skeleton (each bone keeps its own). Ctrl+C / Ctrl+V
+        // (whole pose) are unchanged.
+        Vector3 boneClipRot;
+        string boneClipName;
+
+        static bool IsAnimBone(Node n) { return n != null && n.Bone && n.AnimTarget != null; }
+
+        void CopyBone()
+        {
+            Commit();
+            Node b = null;
+            int bones = 0;
+            foreach (Node n in sel) if (IsAnimBone(n)) { b = n; bones++; }
+            if (bones != 1) { Say(ModLang.T("Sélectionne un seul os pour copier sa rotation (Ctrl+Maj+C).", "Select a single bone to copy its rotation (Ctrl+Shift+C).")); return; }
+            boneClipRot = b.Euler;
+            boneClipName = b.Name;
+            Say(ModLang.T("Os copié : « ", "Bone copied: \"") + b.Name + ModLang.T(" » à ", "\" at ") + ModelIO.Fmt(animTime) + ModLang.T(" s. Ctrl+Maj+V colle sa rotation sur les os sélectionnés, à l'instant voulu.", " s. Ctrl+Shift+V pastes its rotation on the selected bones, at the wanted instant."));
+        }
+
+        void PasteBone()
+        {
+            if (boneClipName == null) { Say(ModLang.T("Rien à coller : copie d'abord un os (Ctrl+Maj+C).", "Nothing to paste: copy a bone first (Ctrl+Shift+C).")); return; }
+            var targets = new List<Node>();
+            foreach (Node n in sel) if (IsAnimBone(n)) targets.Add(n);
+            if (targets.Count == 0) { Say(ModLang.T("Sélectionne le ou les os qui reçoivent la rotation (Ctrl+clic pour plusieurs).", "Select the bone(s) that receive the rotation (Ctrl+click for several).")); return; }
+            if (Clip == null) return;
+            Commit();
+            BeginChange();
+            foreach (Node b in targets)
+            {
+                Transform t = b.Go.transform;
+                t.localRotation = Quaternion.Euler(boneClipRot);
+                b.Euler = boneClipRot;
+                Clip.Track(TargetOf(b), true).Set(animTime, t.localPosition, boneClipRot, t.localScale);
+            }
+            animDirty = true;
+            animEdits++;
+            ApplyAnim();
+            Say(ModLang.T("Rotation de « ", "Rotation of \"") + boneClipName + ModLang.T(" » collée sur ", "\" pasted on ") + targets.Count + ModLang.T(" os à ", " bone(s) at ") + ModelIO.Fmt(animTime) + " s.");
+        }
+
         // ---------------------------------------------------------------- undo (state of the animation file)
         string AnimState() { return anim != null ? anim.ToJson() + "\n" + clipIdx : ""; }
 
@@ -599,7 +643,7 @@ namespace CastleStoryFix.Atelier
                 }
                 y += 32;
             }
-            GUI.Label(new Rect(x, y, w, 70), ModLang.T("K : clé · Espace : lecture · Suppr : effacer les clés ici · , et ; : clé précédente / suivante · Ctrl+C / Ctrl+V : copier / coller une pose (bricktron, pièces)", "K: key · Space: play · Del: delete the keys here · , and ;: previous / next key · Ctrl+C / Ctrl+V: copy / paste a pose (bricktron, pieces)"), sMuted);
+            GUI.Label(new Rect(x, y, w, 100), ModLang.T("K : clé · Espace : lecture · Suppr : effacer les clés ici · , et ; : clé précédente / suivante · Ctrl+C / Ctrl+V : copier / coller une pose (bricktron, pièces) · Ctrl+Maj+C / Ctrl+Maj+V : copier la rotation d'un os, la coller sur d'autres", "K: key · Space: play · Del: delete the keys here · , and ;: previous / next key · Ctrl+C / Ctrl+V: copy / paste a pose (bricktron, pieces) · Ctrl+Shift+C / Ctrl+Shift+V: copy a bone's rotation, paste it on others"), sMuted);
             if (GUI.Button(new Rect(x, r.yMax - 64, w, 28), ModLang.T("Enregistrer les animations", "Save the animations"), sBtnOn)) SaveAnim();
             if (GUI.Button(new Rect(x, r.yMax - 32, w, 26), ModLang.T("Quitter le mode Animation", "Leave Animation mode"), sBtn)) ExitAnim();
         }
@@ -735,6 +779,9 @@ namespace CastleStoryFix.Atelier
         {
             if (!animMode || rigMode) return false;
             if (ctrl && Input.GetKeyDown(KeyCode.S)) { SaveAnim(); return true; }
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.C)) { CopyBone(); return true; }   // 1.12.0: one bone
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.V)) { PasteBone(); return true; }
             if (ctrl && Input.GetKeyDown(KeyCode.C)) { CopyPose(); return true; }
             if (ctrl && Input.GetKeyDown(KeyCode.V)) { PastePose(); return true; }
             if (ctrl) return false;
