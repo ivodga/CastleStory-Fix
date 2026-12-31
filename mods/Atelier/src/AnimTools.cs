@@ -14,7 +14,7 @@ namespace CastleStoryFix.Atelier
         readonly Dictionary<Node, Rig> seatRigOf = new Dictionary<Node, Rig>();
         Node toolSeat;
         bool soloAnim; // lone bricktron (empty scene): only the tools are set, no animation
-        List<string> animUndo, animRedo; // animation undo / redo, set aside during the setting
+        List<object> animUndo, animRedo; // animation undo / redo, set aside during the setting
 
         // Target bricktron: the one in the selection, otherwise the only one in the model.
         Node ToolSeatCandidate()
@@ -33,8 +33,8 @@ namespace CastleStoryFix.Atelier
             if (r.Anchor == null) { Say(ModLang.T("Point d'accroche du dos introuvable sur ce bricktron.", "Back attachment point not found on this bricktron.")); return; }
             Commit();
             animPlaying = false;
-            animUndo = new List<string>(undo);
-            animRedo = new List<string>(redo);
+            animUndo = new List<object>(undo);
+            animRedo = new List<object>(redo);
             undo.Clear();
             redo.Clear();
             rig = r;

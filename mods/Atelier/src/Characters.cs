@@ -390,7 +390,9 @@ namespace CastleStoryFix.Atelier
         void CharRows(ref float y, float x, float w, Node n)
         {
             int changed = ChangedBones(n);
-            GUI.Label(new Rect(x, y, w, 34), ModLang.T("Personnage : ", "Character: ") + n.BoneList.Count + ModLang.T(" os", " bones") + (changed > 0 ? ", " + changed + ModLang.T(" réglé(s)", " set") : "") + ModLang.T(". Ouvre-le dans la structure ou clique un repère d'os dans la vue.", ". Open it in the structure or click a bone marker in the view."), sMuted);
+            if (!tcChar.Hit(null, null, n.BoneList.Count, changed * 2 + Lang, 0f))
+                tcChar.Text = ModLang.T("Personnage : ", "Character: ") + n.BoneList.Count + ModLang.T(" os", " bones") + (changed > 0 ? ", " + changed + ModLang.T(" réglé(s)", " set") : "") + ModLang.T(". Ouvre-le dans la structure ou clique un repère d'os dans la vue.", ". Open it in the structure or click a bone marker in the view.");
+            GUI.Label(new Rect(x, y, w, 34), tcChar.Text, sMuted);
             y += 36;
             bool ge = GUI.enabled;
             GUI.enabled = ge && (changed > 0 || n.LostBones != null);

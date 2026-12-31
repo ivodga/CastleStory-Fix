@@ -74,6 +74,13 @@ namespace CastleStoryFix.Atelier
         }
     }
 
+    // Undo state of Animation mode (1.12.1): frozen copy of the file (never changed) and the clip shown.
+    sealed class AnimSnap
+    {
+        internal AnimFile File;
+        internal int ClipIdx;
+    }
+
     class AnimFile
     {
         public string format = "csf-anim";
@@ -125,6 +132,122 @@ namespace CastleStoryFix.Atelier
         }
 
         internal static string PathFor(string model) { return Path.Combine(ModelIO.Dir, ModelIO.Clean(model) + ".anim.json"); }
+
+        // ---- 1.12.1: undo state of Animation mode as objects instead of the whole file as JSON text at each change
+        // (hundreds of KB of text per change fragmented the game's memory over a long session). A frozen copy is never
+        // changed after it is made, so it shares with the previous frozen copy every clip, track and key that did not
+        // change; Copy() gives a fresh copy to edit. Same content as the old JSON round trip (floats kept exactly).
+        internal static AnimFile Frozen(AnimFile live, AnimFile prev)
+        {
+            var f = new AnimFile { format = live.format, version = live.version, model = live.model, note = live.note };
+            f.attach = live.attach == null ? null : prev != null && prev.attach != null && SameMap(live.attach, prev.attach) ? prev.attach : new Dictionary<string, string>(live.attach);
+            f.clips = new List<AnimClip>(live.clips.Count);
+            for (int i = 0; i < live.clips.Count; i++)
+            {
+                AnimClip c = live.clips[i], p = null;
+                if (prev != null)
+                {
+                    if (i < prev.clips.Count && prev.clips[i].name == c.name) p = prev.clips[i];
+                    else for (int j = 0; j < prev.clips.Count; j++) if (prev.clips[j].name == c.name) { p = prev.clips[j]; break; }
+                }
+                f.clips.Add(FrozenClip(c, p));
+            }
+            return f;
+        }
+
+        // Fresh copy to edit (nothing shared with this one).
+        internal AnimFile Copy()
+        {
+            var f = new AnimFile { format = format, version = version, model = model, note = note, attach = attach == null ? null : new Dictionary<string, string>(attach) };
+            f.clips = new List<AnimClip>(clips.Count);
+            foreach (AnimClip c in clips)
+            {
+                var nc = new AnimClip { name = c.name, length = c.length, loop = c.loop, smooth = c.smooth, tracks = new List<AnimTrack>(c.tracks.Count) };
+                foreach (AnimTrack t in c.tracks)
+                {
+                    var nt = new AnimTrack { target = t.target, keys = new List<AnimKey>(t.keys.Count) };
+                    foreach (AnimKey k in t.keys) nt.keys.Add(CopyKey(k));
+                    nt.keys.Sort(ByTime); // as FromJson did when the state was read back from text
+                    nc.tracks.Add(nt);
+                }
+                f.clips.Add(nc);
+            }
+            return f;
+        }
+
+        static AnimClip FrozenClip(AnimClip c, AnimClip p)
+        {
+            if (p != null && SameClip(c, p)) return p;
+            var nc = new AnimClip { name = c.name, length = c.length, loop = c.loop, smooth = c.smooth, tracks = new List<AnimTrack>(c.tracks.Count) };
+            for (int i = 0; i < c.tracks.Count; i++)
+            {
+                AnimTrack t = c.tracks[i], pt = null;
+                if (p != null)
+                {
+                    if (i < p.tracks.Count && p.tracks[i].target == t.target) pt = p.tracks[i];
+                    else for (int j = 0; j < p.tracks.Count; j++) if (p.tracks[j].target == t.target) { pt = p.tracks[j]; break; }
+                }
+                nc.tracks.Add(FrozenTrack(t, pt));
+            }
+            return nc;
+        }
+
+        static AnimTrack FrozenTrack(AnimTrack t, AnimTrack p)
+        {
+            if (p != null && SameTrack(t, p)) return p;
+            var nt = new AnimTrack { target = t.target, keys = new List<AnimKey>(t.keys.Count) };
+            int j = 0; // both lists are sorted by time: unchanged keys of the previous copy found in one pass
+            for (int i = 0; i < t.keys.Count; i++)
+            {
+                AnimKey k = t.keys[i], pk = null;
+                if (p != null)
+                {
+                    while (j < p.keys.Count && p.keys[j].t < k.t) j++;
+                    if (j < p.keys.Count && SameKey(k, p.keys[j])) pk = p.keys[j];
+                }
+                nt.keys.Add(pk ?? CopyKey(k));
+            }
+            return nt;
+        }
+
+        static readonly Comparison<AnimKey> ByTime = (x, y) => x.t.CompareTo(y.t);
+
+        static AnimKey CopyKey(AnimKey k) { return new AnimKey { t = k.t, pos = CopyArr(k.pos), rot = CopyArr(k.rot), scale = CopyArr(k.scale) }; }
+        static float[] CopyArr(float[] a) { return a == null ? null : (float[])a.Clone(); }
+
+        static bool SameClip(AnimClip a, AnimClip b)
+        {
+            if (a.name != b.name || !SameF(a.length, b.length) || a.loop != b.loop || a.smooth != b.smooth || a.tracks.Count != b.tracks.Count) return false;
+            for (int i = 0; i < a.tracks.Count; i++) if (!SameTrack(a.tracks[i], b.tracks[i])) return false;
+            return true;
+        }
+
+        static bool SameTrack(AnimTrack a, AnimTrack b)
+        {
+            if (a.target != b.target || a.keys.Count != b.keys.Count) return false;
+            for (int i = 0; i < a.keys.Count; i++) if (!SameKey(a.keys[i], b.keys[i])) return false;
+            return true;
+        }
+
+        static bool SameKey(AnimKey a, AnimKey b) { return SameF(a.t, b.t) && SameArr(a.pos, b.pos) && SameArr(a.rot, b.rot) && SameArr(a.scale, b.scale); }
+
+        static bool SameArr(float[] a, float[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (!SameF(a[i], b[i])) return false;
+            return true;
+        }
+
+        // exact (0 and -0 differ, like the text written by the JSON); NaN never equal: copied
+        static bool SameF(float a, float b) { return a == b && (a != 0f || 1f / a == 1f / b); }
+
+        static bool SameMap(Dictionary<string, string> a, Dictionary<string, string> b)
+        {
+            if (a.Count != b.Count) return false;
+            foreach (var kv in a) { string v; if (!b.TryGetValue(kv.Key, out v) || v != kv.Value) return false; }
+            return true;
+        }
         internal string ToJson() { return JsonConvert.SerializeObject(this, Formatting.Indented); }
 
         internal static AnimFile FromJson(string s)

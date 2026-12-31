@@ -189,7 +189,9 @@ namespace CastleStoryFix.Atelier
                 return;
             }
             Node b = AttachedTo(n);
-            GUI.Label(new Rect(x, y, w, 18), b != null ? ModLang.T("Accroché à l'os « ", "Attached to bone \"") + b.Name.Replace("os ", "") + ModLang.T(" »", "\"") : ModLang.T("Pas accroché à un os", "Not attached to a bone"), sMutedLine);
+            if (!tcAttach.Hit(b != null ? b.Name : null, null, (b != null ? 1 : 0) | (Lang << 1), 0, 0f))
+                tcAttach.Text = b != null ? ModLang.T("Accroché à l'os « ", "Attached to bone \"") + b.Name.Replace("os ", "") + ModLang.T(" »", "\"") : ModLang.T("Pas accroché à un os", "Not attached to a bone");
+            GUI.Label(new Rect(x, y, w, 18), tcAttach.Text, sMutedLine);
             y += 22;
             bool hasBone = false;
             foreach (Node s in sel) if (s.Bone) { hasBone = true; break; }

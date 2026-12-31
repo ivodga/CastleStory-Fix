@@ -75,8 +75,8 @@ namespace CastleStoryFix.Atelier
             savedDirty = dirty;
             savedName = modelName;
             savedFile = lastFile;
-            savedUndo = new List<string>(undo);
-            savedRedo = new List<string>(redo);
+            savedUndo = new List<object>(undo);
+            savedRedo = new List<object>(redo);
             undo.Clear();
             redo.Clear();
             sel.Clear();
@@ -124,12 +124,14 @@ namespace CastleStoryFix.Atelier
             animPlaying = false;
             animDirty = false;
             animMode = true;
+            lastAnimSnap = null;
             SyncAttach();
             ApplyAnim();
             if (solo && seats.Count == 1 && seatRigOf.ContainsKey(seats[0])) { EnterTools(seats[0]); return; }
             Say(ModLang.French
                 ? "Mode Animation : " + anim.clips.Count + " clip(s)" + (seats.Count > 0 ? ", " + seats.Count + " bricktron(s) animable(s) (" + bones + " os)" : "") + ". Chaque changement crée une clé."
                 : "Animation mode: " + anim.clips.Count + " clip(s)" + (seats.Count > 0 ? ", " + seats.Count + " animatable bricktron(s) (" + bones + " bones)" : "") + ". Each change creates a key.");
+            if (!solo) OfferAnimAutosave(path);
         }
 
         void ExitAnim(bool thenClose = false)
@@ -137,8 +139,8 @@ namespace CastleStoryFix.Atelier
             if (rigMode) { LeaveTools(() => ExitAnim(thenClose)); return; }
             if (animDirty)
             {
-                confirmText = ModLang.T("Les animations ne sont pas enregistrées. Quitter quand même ?", "The animations are not saved. Quit anyway?");
-                confirmYes = () => { animDirty = false; ExitAnim(thenClose); };
+                confirmText = ModLang.T("Les animations ne sont pas enregistrées. Quitter quand même ?\n(une copie est gardée dans _autosave.anim.json, proposée à la prochaine ouverture du mode Animation sur ce modèle)", "The animations are not saved. Quit anyway?\n(a copy is kept in _autosave.anim.json, offered the next time Animation mode opens on this model)");
+                confirmYes = () => { AutosaveAnim(); animDirty = false; ExitAnim(thenClose); };
                 popup = Popup.Confirm;
                 return;
             }
@@ -149,9 +151,10 @@ namespace CastleStoryFix.Atelier
             animMode = false;
             animPlaying = false;
             anim = null;
+            lastAnimSnap = null;
             ClearAll();
             RestoreSaved();
-            if (thenClose) Confirm(ModLang.T("Le modèle n'est pas enregistré. Quitter quand même ?\n(une copie est gardée dans _autosave)", "The model is not saved. Quit anyway?\n(a copy is kept in _autosave)"), Close);
+            if (thenClose) Confirm(ModLang.T("Le modèle n'est pas enregistré. Quitter quand même ?\n(une copie du modèle est gardée dans _autosave)", "The model is not saved. Quit anyway?\n(a copy of the model is kept in _autosave)"), CloseKeepingCopy);
         }
 
         void AnimCleanup() { foreach (Rig r in seatRigs) r.Destroy(); seatRigs.Clear(); seatRigOf.Clear(); }
@@ -167,6 +170,68 @@ namespace CastleStoryFix.Atelier
                 Say(ModLang.T("Animations enregistrées : ", "Animations saved: ") + "BepInEx\\CSF_Modeles\\" + ModelIO.Clean(animModel) + ".anim.json" + ModLang.T(" (relues en jeu sous 2 s)", " (read back in game within 2 s)"));
             }
             catch (Exception e) { Say(ModLang.T("Enregistrement impossible : ", "Saving failed: ") + e.Message); }
+        }
+
+        // ---------------------------------------------------------------- 1.12.1: automatic save of the animations
+        // Animation mode not saved: the whole file goes to _autosave.anim.json (same writer as "Save the animations",
+        // never the model's own file) on the autosave timer, when leaving without saving and when the game closes.
+        // Written next to it then put in place, so a crash while writing leaves the previous copy whole. The next time
+        // Animation mode opens on that model, a copy newer than its file is offered (nothing is overwritten until saved).
+        internal const string AnimAutosaveName = "_autosave.anim.json";
+        DateTime declinedAutosave;
+
+        void AutosaveAnim()
+        {
+            if (anim == null) return;
+            try
+            {
+                anim.model = animModel;
+                WriteSafe(Path.Combine(ModelIO.Dir, AnimAutosaveName), anim.ToJson());
+            }
+            catch (Exception e) { AtelierPlugin.Log.LogWarning("Workshop: animation autosave failed (" + e.Message + ")"); }
+        }
+
+        static void WriteSafe(string path, string text)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text);
+            if (!File.Exists(path)) { File.Move(tmp, path); return; }
+            try { File.Replace(tmp, path, null); }
+            catch (Exception) { File.Copy(tmp, path, true); File.Delete(tmp); }
+        }
+
+        void OfferAnimAutosave(string filePath)
+        {
+            try
+            {
+                string ap = Path.Combine(ModelIO.Dir, AnimAutosaveName);
+                if (popup != Popup.None || !File.Exists(ap)) return;
+                DateTime at = File.GetLastWriteTime(ap);
+                if (at == declinedAutosave) return;                                          // already refused this session
+                if (File.Exists(filePath) && File.GetLastWriteTime(filePath) >= at) return;   // saved since
+                AnimFile f = AnimFile.FromJson(File.ReadAllText(ap));
+                if (!string.Equals(ModelIO.Clean(f.model ?? ""), ModelIO.Clean(animModel ?? ""), StringComparison.OrdinalIgnoreCase)) return;
+                string model = animModel;
+                confirmText = ModLang.T("Une sauvegarde automatique des animations de « ", "An automatic save of the animations of \"") + model + ModLang.T(" » (", "\" (") + at.ToString("dd/MM HH:mm")
+                    + ModLang.T(") est plus récente que le fichier. La reprendre ?\n(le fichier n'est remplacé que si tu enregistres ; Ctrl+Z revient au fichier)", ") is newer than the file. Restore it?\n(the file is only replaced if you save; Ctrl+Z goes back to the file)");
+                confirmYes = () =>
+                {
+                    if (!animMode || anim == null || animModel != model) return;
+                    BeginChange();   // undo: back to the file
+                    anim = f;
+                    clipIdx = 0;
+                    animTime = 0;
+                    animPlaying = false;
+                    animDirty = true;
+                    objClipboard.Clear();
+                    SyncAttach();
+                    ApplyAnim();
+                    Say(ModLang.T("Animations reprises de la sauvegarde automatique (pas encore enregistrées).", "Animations restored from the automatic save (not saved yet)."));
+                };
+                declinedAutosave = at; // "No": not offered again this session (it is again if a newer copy is written)
+                popup = Popup.Confirm;
+            }
+            catch (Exception e) { AtelierPlugin.Log.LogWarning("Workshop: animation autosave not read (" + e.Message + ")"); }
         }
 
         // ---------------------------------------------------------------- loop
@@ -553,13 +618,24 @@ namespace CastleStoryFix.Atelier
         }
 
         // ---------------------------------------------------------------- undo (state of the animation file)
-        string AnimState() { return anim != null ? anim.ToJson() + "\n" + clipIdx : ""; }
+        // 1.12.1: frozen copy sharing what did not change with the previous one (AnimFile.Frozen), instead of the
+        // whole file as JSON text at each change
+        AnimSnap lastAnimSnap;
 
-        void AnimRestore(string s)
+        object AnimState()
         {
-            int cut = s.LastIndexOf('\n');
-            anim = AnimFile.FromJson(s.Substring(0, cut));
-            int.TryParse(s.Substring(cut + 1), out clipIdx);
+            if (anim == null) return null;
+            var st = new AnimSnap { File = AnimFile.Frozen(anim, lastAnimSnap != null ? lastAnimSnap.File : null), ClipIdx = clipIdx };
+            lastAnimSnap = st;
+            return st;
+        }
+
+        void AnimRestore(object o)
+        {
+            var st = o as AnimSnap;
+            if (st == null) return;
+            anim = st.File.Copy();
+            clipIdx = st.ClipIdx;
             clipIdx = Mathf.Clamp(clipIdx, 0, Mathf.Max(0, anim.clips.Count - 1));
             animDirty = true;
             objClipboard.Clear(); // the attachment may have changed: copied poses no longer valid
@@ -573,12 +649,15 @@ namespace CastleStoryFix.Atelier
             GUI.Box(r, GUIContent.none, sPanel);
             GUI.Label(new Rect(r.x, r.y, r.width, 26), "Animations", sHead);
             float x = r.x + 10, y = r.y + 32, w = r.width - 20;
-            GUI.Label(new Rect(x, y, w, 30), AnimHint(), sMuted);
+            if (!tcHint.Hit(animModel, null, Lang, 0, 0f)) tcHint.Text = AnimHint();
+            GUI.Label(new Rect(x, y, w, 30), tcHint.Text, sMuted);
             y += 34;
             Node toolCand = ToolSeatCandidate();
             bool ge0 = GUI.enabled;
             GUI.enabled = ge0 && toolCand != null;
-            if (GUI.Button(new Rect(x, y, w, 24), seatRigOf.Count == 0 ? ModLang.T("Outils du dos (aucun bricktron)", "Back tools (no bricktron)") : toolCand != null ? ModLang.T("Outils du dos : ", "Back tools: ") + toolCand.Name : ModLang.T("Outils du dos (sélectionne un bricktron)", "Back tools (select a bricktron)"), sBtn)) EnterTools(toolCand);
+            if (!tcToolBtn.Hit(toolCand != null ? toolCand.Name : null, null, (seatRigOf.Count == 0 ? 1 : 0) | (toolCand != null ? 2 : 0) | (Lang << 2), 0, 0f))
+                tcToolBtn.Text = seatRigOf.Count == 0 ? ModLang.T("Outils du dos (aucun bricktron)", "Back tools (no bricktron)") : toolCand != null ? ModLang.T("Outils du dos : ", "Back tools: ") + toolCand.Name : ModLang.T("Outils du dos (sélectionne un bricktron)", "Back tools (select a bricktron)");
+            if (GUI.Button(new Rect(x, y, w, 24), tcToolBtn.Text, sBtn)) EnterTools(toolCand);
             GUI.enabled = ge0;
             y += 30;
             float listH = Mathf.Min(anim.clips.Count * 23 + 4, 190);
@@ -589,15 +668,17 @@ namespace CastleStoryFix.Atelier
                 AnimClip c = anim.clips[i];
                 int keys = 0;
                 foreach (AnimTrack t in c.tracks) keys += t.keys.Count;
-                string label = c.name + "   " + ModelIO.Fmt(c.length) + " s" + (c.loop ? ModLang.T(" (boucle)", " (loop)") : "") + (keys > 0 ? "   •" + keys : "");
-                if (GUI.Button(new Rect(4, i * 23, list.width - 24, 22), label, i == clipIdx ? sRowSel : sRow) && i != clipIdx)
+                TextCache row = ClipRowCache(i);
+                if (!row.Hit(c.name, null, keys, (c.loop ? 1 : 0) | (Lang << 1), c.length))
+                    row.Text = c.name + "   " + F(c.length) + " s" + (c.loop ? ModLang.T(" (boucle)", " (loop)") : "") + (keys > 0 ? "   •" + keys : "");
+                if (GUI.Button(new Rect(4, i * 23, list.width - 24, 22), row.Text, i == clipIdx ? sRowSel : sRow) && i != clipIdx)
                 { Commit(); clipIdx = i; animTime = 0; animPlaying = false; ApplyAnim(); }
             }
             GUI.EndScrollView();
             y += listH + 6;
             GUI.SetNextControlName("newClip");
             newClipName = GUI.TextField(new Rect(x, y, w - 76, 24), newClipName ?? "", sField);
-            if (string.IsNullOrEmpty(newClipName) && GUI.GetNameOfFocusedControl() != "newClip") GUI.Label(new Rect(x + 6, y, w - 86, 24), ModLang.T("Nouveau clip…", "New clip…"), sMutedMid);
+            if (string.IsNullOrEmpty(newClipName) && Focused() != "newClip") GUI.Label(new Rect(x + 6, y, w - 86, 24), ModLang.T("Nouveau clip…", "New clip…"), sMutedMid);
             if (GUI.Button(new Rect(x + w - 72, y, 72, 24), ModLang.T("+ Ajouter", "+ Add"), sBtn) && newClipName.Trim().Length > 0)
             {
                 string wanted = newClipName.Trim();
@@ -635,17 +716,20 @@ namespace CastleStoryFix.Atelier
                 if (GUI.Button(new Rect(x, y, w, 24), ModLang.T("Copier la pose du bricktron vers les autres", "Copy the bricktron pose to the others"), sBtn)) CopySeatPose();
                 y += 28;
                 if (GUI.Button(new Rect(x, y, (w - 4) / 2, 24), ModLang.T("Effacer la sélection", "Clear the selection"), sBtn)) ClearSelectionTracks();
-                if (GUI.Button(new Rect(x + (w + 4) / 2, y, (w - 4) / 2, 24), ModLang.T("Supprimer le clip", "Delete the clip"), sBtn))
-                {
-                    confirmText = ModLang.T("Supprimer le clip « ", "Delete the clip \"") + cur.name + ModLang.T(" » ?", "\"?");
-                    confirmYes = () => { BeginChange(); anim.clips.Remove(cur); clipIdx = Mathf.Clamp(clipIdx, 0, Mathf.Max(0, anim.clips.Count - 1)); animDirty = true; ApplyAnim(); };
-                    popup = Popup.Confirm;
-                }
+                if (GUI.Button(new Rect(x + (w + 4) / 2, y, (w - 4) / 2, 24), ModLang.T("Supprimer le clip", "Delete the clip"), sBtn)) AskDeleteClip(cur);
                 y += 32;
             }
             GUI.Label(new Rect(x, y, w, 100), ModLang.T("K : clé · Espace : lecture · Suppr : effacer les clés ici · , et ; : clé précédente / suivante · Ctrl+C / Ctrl+V : copier / coller une pose (bricktron, pièces) · Ctrl+Maj+C / Ctrl+Maj+V : copier la rotation d'un os, la coller sur d'autres", "K: key · Space: play · Del: delete the keys here · , and ;: previous / next key · Ctrl+C / Ctrl+V: copy / paste a pose (bricktron, pieces) · Ctrl+Shift+C / Ctrl+Shift+V: copy a bone's rotation, paste it on others"), sMuted);
             if (GUI.Button(new Rect(x, r.yMax - 64, w, 28), ModLang.T("Enregistrer les animations", "Save the animations"), sBtnOn)) SaveAnim();
             if (GUI.Button(new Rect(x, r.yMax - 32, w, 26), ModLang.T("Quitter le mode Animation", "Leave Animation mode"), sBtn)) ExitAnim();
+        }
+
+        // in its own method: the closure is made only on the click (made at each drawing when it was in AnimPanel)
+        void AskDeleteClip(AnimClip cur)
+        {
+            confirmText = ModLang.T("Supprimer le clip « ", "Delete the clip \"") + cur.name + ModLang.T(" » ?", "\"?");
+            confirmYes = () => { BeginChange(); anim.clips.Remove(cur); clipIdx = Mathf.Clamp(clipIdx, 0, Mathf.Max(0, anim.clips.Count - 1)); animDirty = true; ApplyAnim(); };
+            popup = Popup.Confirm;
         }
 
         // ---------------------------------------------------------------- timeline
@@ -663,11 +747,13 @@ namespace CastleStoryFix.Atelier
             float tv = FloatField(new Rect(x, y, 56, h), "animTime", animTime, false);
             if (Mathf.Abs(tv - animTime) > 1e-5f) { FlushKeys(); animTime = Mathf.Clamp(tv, 0, c.length); animPlaying = false; ApplyAnim(); }
             x += 60;
-            GUI.Label(new Rect(x, y, 70, h), "/ " + ModelIO.Fmt(c.length) + " s", sMutedMid);
+            if (!tcTimeLen.Hit(null, null, 0, 0, c.length)) tcTimeLen.Text = "/ " + F(c.length) + " s";
+            GUI.Label(new Rect(x, y, 70, h), tcTimeLen.Text, sMutedMid);
             x += 74;
             if (B(ref x, y, 84, h, ModLang.T("◊ Clé (K)", "◊ Key (K)"), ModLang.T("Pose une clé pour la sélection", "Sets a key for the selection"))) KeySelection();
             if (B(ref x, y, 100, h, ModLang.T("Effacer clés ici", "Delete keys here"), ModLang.T("Suppr", "Del"))) DeleteKeysHere();
-            GUI.Label(new Rect(x + 8, y, r.xMax - x - 16, h), sel.Count == 0 ? ModLang.T("toutes les pistes", "all the tracks") : sel.Count + ModLang.T(" sélectionné(s)", " selected"), sMutedLine);
+            if (!tcTimeSel.Hit(null, null, sel.Count, Lang, 0f)) tcTimeSel.Text = sel.Count == 0 ? ModLang.T("toutes les pistes", "all the tracks") : sel.Count + ModLang.T(" sélectionné(s)", " selected");
+            GUI.Label(new Rect(x + 8, y, r.xMax - x - 16, h), tcTimeSel.Text, sMutedLine);
 
             // ruler and keys
             Rect bar = new Rect(r.x + 14, r.y + 34, r.width - 28, 52);
@@ -679,7 +765,7 @@ namespace CastleStoryFix.Atelier
                 float lx = Px(t, barX, barW, cLen);
                 bool major = Mathf.Abs(t / (step * 2) - Mathf.Round(t / (step * 2))) < 0.01f;
                 GUI.Box(new Rect(lx, bar.y, 1, major ? 12 : 6), GUIContent.none, sBtnOn);
-                if (major) GUI.Label(new Rect(lx - 20, bar.y + 10, 40, 14), ModelIO.Fmt(t), sFaint);
+                if (major) GUI.Label(new Rect(lx - 20, bar.y + 10, 40, 14), F(t), sFaint);
             }
             // instants of the shown keys (reused list, without a lambda)
             List<float> times = keyTimes;

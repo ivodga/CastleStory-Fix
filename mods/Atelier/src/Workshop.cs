@@ -24,6 +24,8 @@ namespace CastleStoryFix.Atelier
         public string AnimTarget; // Animation mode: target track (bone of a bricktron)
         public bool Bone;
         public string PieceTarget; public int PieceTargetId; // cache of "piece:<id>" (TargetOf)
+        public string TreeText, TreeTextName; public int TreeTextKey; // 1.12.1: row of the structure, made once
+        public string GoName;                                           // 1.12.1: name of a bone's object, read once
         // character (Characters.cs): copied skeleton and its bones (hierarchy order); offsets read for bones
         // missing from the skeleton, kept for the next save
         public Rig CharRig;
@@ -75,7 +77,10 @@ namespace CastleStoryFix.Atelier
         int nextId = 1;
         string modelName = "", lastFile;
         bool dirty;
-        readonly List<string> undo = new List<string>(), redo = new List<string>();
+        // 1.12.1: entries are objects: a ModelFile (model), an AnimSnap (Animation mode) or the text of a tool pose
+        // (back tools), instead of the whole model / animation file as JSON text at each change
+        readonly List<object> undo = new List<object>(), redo = new List<object>();
+        const int UndoMax = 100;
 
         // ---- tools
         Tool tool = Tool.Move;
@@ -205,6 +210,7 @@ namespace CastleStoryFix.Atelier
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (animMode && animDirty) AutosaveAnim(); // game closed in Animation mode: the animations are kept (1.12.1)
             RenderSettings.ambientMode = savedAmbientMode;
             RenderSettings.ambientLight = savedAmbient;
             RenderSettings.ambientIntensity = savedAmbientIntensity;
@@ -499,7 +505,7 @@ namespace CastleStoryFix.Atelier
             {
                 if (toolNode == null) return;
                 undo.Add(ToolPoses.Str(Capture(toolNode)));
-                if (undo.Count > 100) undo.RemoveAt(0);
+                if (undo.Count > UndoMax) undo.RemoveAt(0);
                 redo.Clear();
                 rigEdited.Add(rigKind);
                 rigUnapplied = true;
@@ -509,14 +515,15 @@ namespace CastleStoryFix.Atelier
             {
                 animPlaying = false; // changing: playback stops to keep the change
                 animEdits++;         // the keys may change: pose to apply again
-                undo.Add(AnimState());
-                if (undo.Count > 100) undo.RemoveAt(0);
+                object st = AnimState();
+                if (st != null) undo.Add(st);
+                if (undo.Count > UndoMax) undo.RemoveAt(0);
                 redo.Clear();
                 animDirty = true;
                 return;
             }
-            undo.Add(ModelIO.ToJson(Snapshot()));
-            if (undo.Count > 100) undo.RemoveAt(0);
+            undo.Add(Snapshot()); // fresh objects, never changed afterwards (Restore only reads them)
+            if (undo.Count > UndoMax) undo.RemoveAt(0);
             redo.Clear();
             dirty = true;
         }
@@ -530,15 +537,15 @@ namespace CastleStoryFix.Atelier
                 rigEdited.Add(rigKind);
                 rigUnapplied = true;
                 redo.Add(ToolPoses.Str(Capture(toolNode)));
-                ApplyPose(toolNode, ToolPoses.Parse(undo[undo.Count - 1]));
+                ApplyPose(toolNode, ToolPoses.Parse((string)undo[undo.Count - 1]));
                 undo.RemoveAt(undo.Count - 1);
                 return;
             }
-            if (animMode) { redo.Add(AnimState()); AnimRestore(undo[undo.Count - 1]); undo.RemoveAt(undo.Count - 1); return; }
-            redo.Add(ModelIO.ToJson(Snapshot()));
-            string s = undo[undo.Count - 1];
+            if (animMode) { object st = AnimState(); if (st != null) redo.Add(st); AnimRestore(undo[undo.Count - 1]); undo.RemoveAt(undo.Count - 1); return; }
+            redo.Add(Snapshot());
+            var s = (ModelFile)undo[undo.Count - 1];
             undo.RemoveAt(undo.Count - 1);
-            Restore(ModelIO.FromJson(s), true, CaptureFold());
+            Restore(s, true, CaptureFold());
             dirty = true;
         }
 
@@ -551,15 +558,15 @@ namespace CastleStoryFix.Atelier
                 rigEdited.Add(rigKind);
                 rigUnapplied = true;
                 undo.Add(ToolPoses.Str(Capture(toolNode)));
-                ApplyPose(toolNode, ToolPoses.Parse(redo[redo.Count - 1]));
+                ApplyPose(toolNode, ToolPoses.Parse((string)redo[redo.Count - 1]));
                 redo.RemoveAt(redo.Count - 1);
                 return;
             }
-            if (animMode) { undo.Add(AnimState()); AnimRestore(redo[redo.Count - 1]); redo.RemoveAt(redo.Count - 1); return; }
-            undo.Add(ModelIO.ToJson(Snapshot()));
-            string s = redo[redo.Count - 1];
+            if (animMode) { object st = AnimState(); if (st != null) undo.Add(st); AnimRestore(redo[redo.Count - 1]); redo.RemoveAt(redo.Count - 1); return; }
+            undo.Add(Snapshot());
+            var s = (ModelFile)redo[redo.Count - 1];
             redo.RemoveAt(redo.Count - 1);
-            Restore(ModelIO.FromJson(s), true, CaptureFold());
+            Restore(s, true, CaptureFold());
             dirty = true;
         }
 
@@ -922,7 +929,7 @@ namespace CastleStoryFix.Atelier
         string savedModel, savedName, savedFile;
         FoldState savedFold;
         bool savedDirty;
-        List<string> savedUndo, savedRedo;
+        List<object> savedUndo, savedRedo;
         Vector2 clipScroll;
 
         bool RigBlocked()
@@ -1043,7 +1050,9 @@ namespace CastleStoryFix.Atelier
         void RigPanel(Rect r)
         {
             GUI.Box(r, GUIContent.none, sPanel);
-            GUI.Label(new Rect(r.x, r.y, r.width, 26), ModLang.T("Outils du dos", "Back tools") + (toolSeat != null ? " : " + toolSeat.Name : ""), sHead);
+            if (!tcRigTitle.Hit(toolSeat != null ? toolSeat.Name : null, null, (toolSeat != null ? 1 : 0) | (Lang << 1), 0, 0f))
+                tcRigTitle.Text = ModLang.T("Outils du dos", "Back tools") + (toolSeat != null ? " : " + toolSeat.Name : "");
+            GUI.Label(new Rect(r.x, r.y, r.width, 26), tcRigTitle.Text, sHead);
             float x = r.x + 10, y = r.y + 34, w = r.width - 20;
             GUI.Label(new Rect(x, y, w, 30), ModLang.T("Choisis l'outil, place-le, puis applique. Même place pour tous les bricktrons du jeu.", "Choose the tool, place it, then apply. Same place for all the bricktrons of the game."), sMuted);
             y += 30;
@@ -1051,7 +1060,9 @@ namespace CastleStoryFix.Atelier
             for (int i = 0; i < 3; i++)
             {
                 string k = ToolPoses.Kinds[i];
-                string label = ToolPoses.Labels[i] + (poses.ContainsKey(k) || rigEdited.Contains(k) ? " •" : "");
+                bool set = poses.ContainsKey(k) || rigEdited.Contains(k);
+                if (!tcRigKinds[i].Hit(ToolPoses.Labels[i], null, set ? 1 : 0, 0, 0f)) tcRigKinds[i].Text = ToolPoses.Labels[i] + (set ? " •" : "");
+                string label = tcRigKinds[i].Text;
                 if (GUI.Button(new Rect(x + i * (bw + 4), y, bw, 26), label, rigKind == k ? sBtnOn : sBtn) && rigKind != k) ShowTool(k);
             }
             y += 30;
@@ -1081,7 +1092,7 @@ namespace CastleStoryFix.Atelier
                 for (int i = 0; i < rig.Clips.Count; i++)
                 {
                     AnimationClip c = rig.Clips[i];
-                    if (GUI.Button(new Rect(4, i * 22, list.width - 24, 21), c.name, rig.Playing == c ? sRowSel : sRow)) rig.Play(c);
+                    if (GUI.Button(new Rect(4, i * 22, list.width - 24, 21), RigClipName(rig.Clips, i), rig.Playing == c ? sRowSel : sRow)) rig.Play(c);
                 }
                 if (rig.Clips.Count == 0) GUI.Label(new Rect(8, 4, list.width - 30, 40), ModLang.T("Aucune animation trouvée.", "No animation found."), sMuted);
                 GUI.EndScrollView();
@@ -1135,9 +1146,19 @@ namespace CastleStoryFix.Atelier
 
         void Autosave()
         {
-            if (Busy && savedModel == null) return;
-            try { File.WriteAllText(Path.Combine(ModelIO.Dir, "_autosave.json"), Busy ? savedModel : ModelIO.ToJson(Snapshot())); }
-            catch (Exception e) { AtelierPlugin.Log.LogWarning("Workshop: autosave failed (" + e.Message + ")"); }
+            if (dirty && !(Busy && savedModel == null))
+            {
+                try { File.WriteAllText(Path.Combine(ModelIO.Dir, "_autosave.json"), Busy ? savedModel : ModelIO.ToJson(Snapshot())); }
+                catch (Exception e) { AtelierPlugin.Log.LogWarning("Workshop: autosave failed (" + e.Message + ")"); }
+            }
+            if (animMode && animDirty) AutosaveAnim();
+        }
+
+        // Closing with the model not saved: its copy in _autosave is written now (the message says one is kept).
+        void CloseKeepingCopy()
+        {
+            if (dirty) Autosave();
+            Close();
         }
 
         void Confirm(string text, Action yes)
@@ -1235,7 +1256,8 @@ namespace CastleStoryFix.Atelier
             ThumbWork();
             if (rigMode && rig != null) rig.Tick(dragAxis >= 0 || scrubId != null);
 
-            if (dirty && Time.realtimeSinceStartup > autosaveAt)
+            // 1.12.1: the animations too (Animation mode, not saved), on the same timer
+            if ((dirty || (animMode && animDirty)) && Time.realtimeSinceStartup > autosaveAt)
             {
                 autosaveAt = Time.realtimeSinceStartup + 120f;
                 Autosave();
@@ -1821,7 +1843,8 @@ namespace CastleStoryFix.Atelier
             if (dragEntry != null && dragEntryMoved)
             {
                 Vector2 m = Event.current.mousePosition;
-                GUI.Label(new Rect(m.x + 14, m.y + 4, 260, 20), "+ " + dragEntry.Name, sLabel);
+                if (!tcDrag.Hit(dragEntry.Name, null, 0, 0, 0f)) tcDrag.Text = "+ " + dragEntry.Name;
+                GUI.Label(new Rect(m.x + 14, m.y + 4, 260, 20), tcDrag.Text, sLabel);
             }
             if (Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter) && GUIUtility.keyboardControl != 0 && popup == Popup.None)
             {
@@ -1891,8 +1914,11 @@ namespace CastleStoryFix.Atelier
             GUI.enabled = ge;
 
             float rx = W - 6 - 64;
-            if (GUI.Button(new Rect(rx, y, 64, h), ModLang.T("Fermer", "Close"), sBtn)) { if (animMode) ExitAnim(true); else Confirm(ModLang.T("Le modèle n'est pas enregistré. Quitter quand même ?\n(une copie est gardée dans _autosave)", "The model is not saved. Quit anyway?\n(a copy is kept in _autosave)"), Close); }
-            string title = rigMode ? ModLang.T("Outils du dos", "Back tools") + (rigUnapplied ? " •" : "") : animMode ? ModLang.T("Animer : ", "Animate: ") + animModel + (animDirty ? " •" : "") : (string.IsNullOrEmpty(modelName) ? ModLang.T("sans nom", "unnamed") : modelName) + (dirty ? " •" : "");
+            if (GUI.Button(new Rect(rx, y, 64, h), ModLang.T("Fermer", "Close"), sBtn)) { if (animMode) ExitAnim(true); else Confirm(ModLang.T("Le modèle n'est pas enregistré. Quitter quand même ?\n(une copie est gardée dans _autosave)", "The model is not saved. Quit anyway?\n(a copy is kept in _autosave)"), CloseKeepingCopy); }
+            int tk = (rigMode ? 1 : 0) | (animMode ? 2 : 0) | (rigUnapplied ? 4 : 0) | (animDirty ? 8 : 0) | (dirty ? 16 : 0) | (Lang << 5);
+            if (!tcTitle.Hit(animModel, modelName, tk, 0, 0f))
+                tcTitle.Text = rigMode ? ModLang.T("Outils du dos", "Back tools") + (rigUnapplied ? " •" : "") : animMode ? ModLang.T("Animer : ", "Animate: ") + animModel + (animDirty ? " •" : "") : (string.IsNullOrEmpty(modelName) ? ModLang.T("sans nom", "unnamed") : modelName) + (dirty ? " •" : "");
+            string title = tcTitle.Text;
             GUI.Label(new Rect(Mathf.Max(x + 8, rx - 220), y, Mathf.Min(212, rx - x - 12), h), title, sRight);
         }
 
@@ -1914,16 +1940,18 @@ namespace CastleStoryFix.Atelier
 
         // ---- catalogue
         List<KeyValuePair<CatGroup, List<CatEntry>>> catFiltered;
-        string catFilterQ;
+        List<string[]> catHeads;
+        string catFilterQ, catQ, catQSrc;
         int catFilterCount, catFilterGroups;
 
         void CatalogPanel(Rect r)
         {
             GUI.Box(r, GUIContent.none, sPanel);
-            GUI.Label(new Rect(r.x, r.y, r.width, 26), "Catalogue  (" + Catalog.Count + ")", sHead);
+            if (!tcCatTitle.Hit(null, null, Catalog.Count, 0, 0f)) tcCatTitle.Text = "Catalogue  (" + Catalog.Count + ")";
+            GUI.Label(new Rect(r.x, r.y, r.width, 26), tcCatTitle.Text, sHead);
             GUI.SetNextControlName("search");
             search = GUI.TextField(new Rect(r.x + 8, r.y + 32, r.width - 16, 24), search ?? "", sField);
-            if (string.IsNullOrEmpty(search) && GUI.GetNameOfFocusedControl() != "search")
+            if (string.IsNullOrEmpty(search) && Focused() != "search")
                 GUI.Label(new Rect(r.x + 14, r.y + 32, r.width - 24, 24), ModLang.T("Rechercher…", "Search…"), sMutedMid);
 
             Rect view = new Rect(r.x, r.y + 62, r.width, r.height - 62);
@@ -1933,7 +1961,9 @@ namespace CastleStoryFix.Atelier
                     ModLang.T("Aucun modèle du jeu n'est chargé.\nLance une partie puis reviens au menu principal, et rouvre l'atelier.", "No game model is loaded.\nStart a match, go back to the main menu, and open the Workshop again."), sMuted);
                 return;
             }
-            string q = (search ?? "").Trim().ToLowerInvariant();
+            // search text cleaned only when it changes (ToLowerInvariant makes a new string at each call)
+            if (catQ == null || !ReferenceEquals(catQSrc, search)) { catQSrc = search; catQ = (search ?? "").Trim().ToLowerInvariant(); }
+            string q = catQ;
             float inner = view.width - 16, pad = 6;
             int cols = 3;
             float tw = (inner - pad * (cols + 1)) / cols, th = tw + 16;
@@ -1956,8 +1986,15 @@ namespace CastleStoryFix.Atelier
                     }
                     built.Add(new KeyValuePair<CatGroup, List<CatEntry>>(g, items));
                 }
+                // group headers (open / closed) made with the list
+                var heads = new List<string[]>(built.Count);
+                foreach (var kv in built)
+                {
+                    string tail = kv.Key.Name + "  (" + kv.Value.Count + ")";
+                    heads.Add(new[] { "▼  " + tail, "►  " + tail });
+                }
                 // kept only once complete (an exception leaves the cache as it is)
-                catFiltered = built; catFilterQ = q; catFilterCount = Catalog.Count; catFilterGroups = Catalog.Groups.Count;
+                catFiltered = built; catHeads = heads; catFilterQ = q; catFilterCount = Catalog.Count; catFilterGroups = Catalog.Groups.Count;
             }
             List<KeyValuePair<CatGroup, List<CatEntry>>> filtered = catFiltered;
             for (int fi = 0; fi < filtered.Count; fi++)
@@ -1971,12 +2008,13 @@ namespace CastleStoryFix.Atelier
             catScroll = GUI.BeginScrollView(view, catScroll, new Rect(0, 0, inner, total));
             float y = 0;
             Vector2 m = Event.current.mousePosition;
-            foreach (var kv in filtered)
+            for (int fi = 0; fi < filtered.Count; fi++)
             {
+                var kv = filtered[fi];
                 CatGroup g = kv.Key;
                 bool open = g.Open || q.Length > 0;
                 Rect hr = new Rect(0, y, inner, 22);
-                if (GUI.Button(hr, (open ? "▼  " : "►  ") + g.Name + "  (" + kv.Value.Count + ")", sRow)) g.Open = !g.Open;
+                if (GUI.Button(hr, catHeads[fi][open ? 0 : 1], sRow)) g.Open = !g.Open;
                 y += 24;
                 if (!open) continue;
                 for (int i = 0; i < kv.Value.Count; i++)
@@ -1991,7 +2029,9 @@ namespace CastleStoryFix.Atelier
                     GUI.Label(new Rect(tr.x + 2, tr.y + tw - 2, tw - 4, 16), e.Name, sTileLabel);
                     if (tr.Contains(m))
                     {
-                        status = pickMat ? e.Key + ModLang.T("  —  clic : reprendre son matériau pour la sélection", "  —  click: take its material for the selection") : e.Key + ModLang.T("  —  clic : ajouter · glisser dans la vue : placer", "  —  click: add · drag into the view: place");
+                        if (!tcCatTip.Hit(e.Key, null, (pickMat ? 1 : 0) | (Lang << 1), 0, 0f))
+                            tcCatTip.Text = pickMat ? e.Key + ModLang.T("  —  clic : reprendre son matériau pour la sélection", "  —  click: take its material for the selection") : e.Key + ModLang.T("  —  clic : ajouter · glisser dans la vue : placer", "  —  click: add · drag into the view: place");
+                        status = tcCatTip.Text;
                         if (pickMat && Event.current.type == EventType.MouseDown && Event.current.button == 0 && GUI.enabled)
                         {
                             pickMat = false;
@@ -2104,11 +2144,16 @@ namespace CastleStoryFix.Atelier
                 float ix = 4 + depth * 14;
                 if (n.Kids.Count > 0 && GUI.Button(new Rect(ix, row.y, 16, rh), n.Open ? "▼" : "►", sArrow)) n.Open = !n.Open;
                 ix += 16;
-                string icon = n.Bone ? "• " : n.Asset == null ? "◊ " : "";
-                string tag = n.Missing ? ModLang.T("  [introuvable]", "  [not found]") : "";
+                int lk = (n.Bone ? 1 : 0) | (n.Asset == null ? 2 : 0) | (n.Missing ? 4 : 0) | (Lang << 3);
+                if (n.TreeText == null || n.TreeTextKey != lk || !ReferenceEquals(n.TreeTextName, n.Name))
+                {
+                    string icon = n.Bone ? "• " : n.Asset == null ? "◊ " : "";
+                    string tag = n.Missing ? ModLang.T("  [introuvable]", "  [not found]") : "";
+                    n.TreeText = icon + n.Name + tag; n.TreeTextKey = lk; n.TreeTextName = n.Name;
+                }
                 Color keep = GUI.contentColor;
                 GUI.contentColor = n.Hidden ? new Color(0.55f, 0.58f, 0.63f) : (n.Missing ? new Color(1f, 0.5f, 0.5f) : Color.white);
-                GUI.Label(new Rect(ix, row.y, row.width - ix - 26, rh), icon + n.Name + tag, sLabel);
+                GUI.Label(new Rect(ix, row.y, row.width - ix - 26, rh), n.TreeText, sLabel);
                 Rect eye = new Rect(row.xMax - 22, row.y, 20, rh);
                 bool eyeClick = !n.Bone && GUI.Button(eye, n.Hidden ? "○" : "●", sEye); // bone: always visible
                 GUI.contentColor = keep;
@@ -2180,7 +2225,11 @@ namespace CastleStoryFix.Atelier
                     ModLang.T("Rien de sélectionné.\n\nV déplacer · R tourner · S échelle\nAlt pendant un glissé : sans magnétisme\nCtrl+D dupliquer · M miroir · Ctrl+G grouper\nCtrl+C / Ctrl+X / Ctrl+V copier, couper, coller (aussi d’un modèle à l’autre)\nH masquer · F cadrer · Suppr supprimer · P plier les groupes", "Nothing selected.\n\nV move · R rotate · S scale\nAlt while dragging: no snapping\nCtrl+D duplicate · M mirror · Ctrl+G group\nCtrl+C / Ctrl+X / Ctrl+V copy, cut, paste (also from one model to another)\nH hide · F frame · Del delete · P fold the groups"), sMuted);
                 return;
             }
-            if (sel.Count > 1) { GUI.Label(new Rect(x, y, w, 18), sel.Count + ModLang.T(" objets sélectionnés (dernier affiché)", " objects selected (last one shown)"), sMuted); y += 20; }
+            if (sel.Count > 1)
+            {
+                if (!tcMulti.Hit(null, null, sel.Count, Lang, 0f)) tcMulti.Text = sel.Count + ModLang.T(" objets sélectionnés (dernier affiché)", " objects selected (last one shown)");
+                GUI.Label(new Rect(x, y, w, 18), tcMulti.Text, sMuted); y += 20;
+            }
 
             GUI.Label(new Rect(x, y, 58, 22), ModLang.T("Nom", "Name"), sLabel);
             if (Busy || n.Bone) GUI.Label(new Rect(x + 60, y, w - 60, 22), n.Name, sLabel);
@@ -2191,7 +2240,8 @@ namespace CastleStoryFix.Atelier
             }
             y += 28;
             GUI.Label(new Rect(x, y, 58, 20), n.Bone ? ModLang.T("Os", "Bone") : ModLang.T("Objet", "Object"), sLabel);
-            GUI.Label(new Rect(x + 60, y, w - 60, 20), n.Bone ? n.Go.name : n.Asset ?? ModLang.T("Vide (repère ou groupe)", "Empty (marker or group)"), sMutedLine);
+            // a bone's object name never changes: read once (GameObject.name makes a new string at each call)
+            GUI.Label(new Rect(x + 60, y, w - 60, 20), n.Bone ? (n.GoName ?? (n.GoName = n.Go.name)) : n.Asset ?? ModLang.T("Vide (repère ou groupe)", "Empty (marker or group)"), sMutedLine);
             y += 28;
             if (n.Bone && !Busy) { BoneProps(ref y, x, w, n); return; }
 
@@ -2245,7 +2295,9 @@ namespace CastleStoryFix.Atelier
         void LookRows(ref float y, float x, float w, Node n)
         {
             y += 4;
-            GUI.Label(new Rect(x, y, w, 18), ModLang.T("Matériau : ", "Material: ") + (string.IsNullOrEmpty(n.Mat) ? ModLang.T("d'origine", "original") : n.Mat.Equals("gris", StringComparison.OrdinalIgnoreCase) ? ModLang.T("gris", "grey") : n.Mat), sLabel);
+            if (!tcMat.Hit(n.Mat, null, Lang, 0, 0f))
+                tcMat.Text = ModLang.T("Matériau : ", "Material: ") + (string.IsNullOrEmpty(n.Mat) ? ModLang.T("d'origine", "original") : n.Mat.Equals("gris", StringComparison.OrdinalIgnoreCase) ? ModLang.T("gris", "grey") : n.Mat);
+            GUI.Label(new Rect(x, y, w, 18), tcMat.Text, sLabel);
             y += 22;
             float lw = (w - 6) / 3f, bx = x;
             if (B(ref bx, y, lw, 22, ModLang.T("Origine", "Original"), ModLang.T("Matériau d'origine de la pièce", "Original material of the piece"))) SetLook(null, true, null, false);
@@ -2267,12 +2319,12 @@ namespace CastleStoryFix.Atelier
             float sw = (w - (Swatches.Length - 1) * 3) / Swatches.Length;
             for (int i = 0; i < Swatches.Length; i++)
             {
-                Color c; MatLook.TryColor(Swatches[i], out c);
+                Color c = SwatchColor(i);
                 Rect rr = new Rect(x + i * (sw + 3), y, sw, 18);
                 Color old = GUI.color; GUI.color = c;
                 if (GUI.Button(rr, GUIContent.none, sTile)) SetLook(null, false, Swatches[i], true);
                 GUI.color = old;
-                if (rr.Contains(Event.current.mousePosition)) status = ModLang.T("Couleur ", "Colour ") + Swatches[i];
+                if (rr.Contains(Event.current.mousePosition)) status = SwatchTip(i);
             }
             y += 24;
             ColorBars(ref y, x, w, n);
@@ -2330,7 +2382,7 @@ namespace CastleStoryFix.Atelier
                 GUI.DrawTexture(hr, hueTex, ScaleMode.StretchToFill);
                 GUI.DrawTexture(sr, shadeTex, ScaleMode.StretchToFill);
                 Color pc;
-                if (!MatLook.TryColor(barPreview ?? n.Col, out pc)) pc = new Color(1f, 1f, 1f, 0.15f);
+                if (!PreviewColor(barPreview ?? n.Col, out pc)) pc = new Color(1f, 1f, 1f, 0.15f);
                 Color old = GUI.color; GUI.color = pc; GUI.DrawTexture(pr, Texture2D.whiteTexture); GUI.color = old;
                 // markers
                 float hx = hr.x + barHue * hr.width, sx = sr.x + barShade * sr.width;
@@ -2372,15 +2424,16 @@ namespace CastleStoryFix.Atelier
             GUI.Label(new Rect(x, y, w, 18), label, sLabel);
             y += 20;
             float cw = (w - 3 * 16 - 8) / 3f;
+            string[] ids = FieldIds(id);
             for (int i = 0; i < 3; i++)
             {
                 float cx = x + i * (cw + 16 + 4);
                 Rect lab = new Rect(cx, y, 16, 22);
                 Color kc = GUI.contentColor;
                 GUI.contentColor = AxisCol[i];
-                GUI.Box(lab, "XYZ".Substring(i, 1), sAxis);
+                GUI.Box(lab, AxisLetters[i], sAxis);
                 GUI.contentColor = kc;
-                string fid = id + i;
+                string fid = ids[i];
                 if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && lab.Contains(Event.current.mousePosition) && GUI.enabled)
                 {
                     scrubId = fid;
@@ -2424,10 +2477,10 @@ namespace CastleStoryFix.Atelier
         float FloatField(Rect r, string id, float v, bool undoable)
         {
             GUI.SetNextControlName(id);
-            bool focused = GUI.GetNameOfFocusedControl() == id;
-            string shown = focused && editId == id ? editBuf : ModelIO.Fmt(v);
+            bool focused = Focused() == id;
+            string shown = focused && editId == id ? editBuf : F(v);
             string s = GUI.TextField(r, shown, sField);
-            if (GUI.GetNameOfFocusedControl() == id)
+            if (Focused() == id)
             {
                 if (editId != id) { editId = id; editBuf = shown; editBegun = false; }
                 if (s != editBuf)
@@ -2452,7 +2505,7 @@ namespace CastleStoryFix.Atelier
             {
                 if (editId != id || !editBegun) { BeginChange(); editId = id; editBegun = true; }
             }
-            else if (GUI.GetNameOfFocusedControl() != id && editId == id) editBegun = false;
+            else if (editId == id && Focused() != id) editBegun = false;
             return s;
         }
 
@@ -2487,7 +2540,9 @@ namespace CastleStoryFix.Atelier
 
         string[] openFiles;
         Dictionary<string, DateTime> openTimes;
-        int openFilesFrame = -1;
+        int openFilesFrame = -10;
+        string[] openLabels;
+        float openFilesNext;
 
         void OpenWindow(float W, float H)
         {
@@ -2495,7 +2550,8 @@ namespace CastleStoryFix.Atelier
             GUI.Label(new Rect(r.x, r.y, r.width, 28), ModLang.T("Ouvrir un modèle", "Open a model"), sHead);
             // list read once per frame (instead of every OnGUI event), dates read only once
             // per file; same sort (same comparison, same dates)
-            if (openFiles == null || openFilesFrame != Time.frameCount)
+            // 1.12.1: read when the window opens, then once a second (before: every frame), labels made with it
+            if (openFiles == null || Time.frameCount > openFilesFrame + 1 || Time.realtimeSinceStartup >= openFilesNext)
             {
                 string[] fl;
                 try { fl = Directory.GetFiles(ModelIO.Dir, "*.json"); }
@@ -2503,17 +2559,22 @@ namespace CastleStoryFix.Atelier
                 var times = new Dictionary<string, DateTime>();
                 foreach (string f in fl) times[f] = File.GetLastWriteTime(f);
                 Array.Sort(fl, (a, b) => times[b].CompareTo(times[a]));
-                openFiles = fl; openTimes = times; openFilesFrame = Time.frameCount;
+                var labels = new string[fl.Length];
+                for (int i = 0; i < fl.Length; i++)
+                {
+                    string n = Path.GetFileNameWithoutExtension(fl[i]);
+                    labels[i] = (n == "_autosave" ? ModLang.T("Sauvegarde auto", "Autosave") : n) + "    " + times[fl[i]].ToString("dd/MM HH:mm");
+                }
+                openFiles = fl; openTimes = times; openLabels = labels; openFilesNext = Time.realtimeSinceStartup + 1f;
             }
+            openFilesFrame = Time.frameCount;
             string[] files = openFiles;
             Rect list = new Rect(r.x + 10, r.y + 38, r.width - 20, r.height - 90);
             fileScroll = GUI.BeginScrollView(list, fileScroll, new Rect(0, 0, list.width - 16, files.Length * 26));
             for (int i = 0; i < files.Length; i++)
             {
                 string f = files[i];
-                string n = Path.GetFileNameWithoutExtension(f);
-                string label = (n == "_autosave" ? ModLang.T("Sauvegarde auto", "Autosave") : n) + "    " + openTimes[f].ToString("dd/MM HH:mm");
-                if (GUI.Button(new Rect(0, i * 26, list.width - 16, 24), label, sRow))
+                if (GUI.Button(new Rect(0, i * 26, list.width - 16, 24), openLabels[i], sRow))
                 {
                     string path = f;
                     popup = Popup.None;
@@ -2533,8 +2594,9 @@ namespace CastleStoryFix.Atelier
             GUI.Label(new Rect(r.x + 12, r.y + 40, 50, 26), ModLang.T("Nom", "Name"), sLabel);
             GUI.SetNextControlName("saveName");
             saveName = GUI.TextField(new Rect(r.x + 60, r.y + 40, r.width - 72, 26), saveName ?? "", sField);
-            if (GUI.GetNameOfFocusedControl() != "saveName" && GUIUtility.keyboardControl == 0) GUI.FocusControl("saveName");
-            GUI.Label(new Rect(r.x + 12, r.y + 70, r.width - 24, 20), ModLang.T("Dans BepInEx\\CSF_Modeles\\", "In BepInEx\\CSF_Modeles\\") + ModelIO.Clean(saveName) + ".json", sMuted);
+            if (Focused() != "saveName" && GUIUtility.keyboardControl == 0) GUI.FocusControl("saveName");
+            if (!tcSavePath.Hit(saveName, null, Lang, 0, 0f)) tcSavePath.Text = ModLang.T("Dans BepInEx\\CSF_Modeles\\", "In BepInEx\\CSF_Modeles\\") + ModelIO.Clean(saveName) + ".json";
+            GUI.Label(new Rect(r.x + 12, r.y + 70, r.width - 24, 20), tcSavePath.Text, sMuted);
             bool enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter);
             if (GUI.Button(new Rect(r.xMax - 220, r.yMax - 40, 100, 28), ModLang.T("Enregistrer", "Save"), sBtnOn) || enter)
             {
