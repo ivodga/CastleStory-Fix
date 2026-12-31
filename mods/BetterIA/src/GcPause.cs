@@ -54,6 +54,8 @@
 //  - ceiling 1800 MB in use while suspended: beyond, collections resume normally for the rest of the load; a load
 //    that starts above 1500 MB (memory left by the previous game) is not suspended at all;
 //  - free memory margin during the game: MemoryMargin.cs (ordinary allocations, no native write), ticked from here.
+// 1.42.0, after the "Too many heap sections" abort of 31/12/2026: read-only diagnostic of the collector's fixed table of
+//  4096 memory blocks (HeapSections.cs), initialised and ticked from here; nothing written in mono.dll.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -165,6 +167,7 @@ namespace CastleStoryFix
                 retriesEntry.SettingChanged += OnRetriesChanged;
             }
             catch (Exception e) { BetterIAPlugin.Log.LogWarning("Memory: settings not read (" + e.Message + ")"); }
+            HeapSections.Init();   // 1.42.0: heap table diagnostic, read only (HeapSections.cs)
             try { foImm = LocateFo(); }
             catch (Exception e) { foImm = IntPtr.Zero; BetterIAPlugin.Log.LogWarning("\"Finalizer\" collections: inactive (" + e.Message + ")"); }
             try { divisor = LocateDivisor(); ApplyDivisor(); }
@@ -253,7 +256,7 @@ namespace CastleStoryFix
         static string HeapText()
         {
             if (!heapSizeOk) return "";
-            try { return ", committed heap " + (mono_gc_get_heap_size() >> 20) + " MB"; }
+            try { string h = HeapSections.Text(); return ", committed heap " + (mono_gc_get_heap_size() >> 20) + " MB" + (h.Length > 0 ? ", " + h : ""); }
             catch { heapSizeOk = false; return ""; }
         }
 
@@ -538,6 +541,7 @@ namespace CastleStoryFix
 
         void Update()
         {
+            try { HeapSections.Tick(); } catch { }
             try { CalmUpdate(); } catch (Exception e) { BetterIAPlugin.Log.LogWarning("Collection at calm moments: " + e.Message); calmOn = false; }
             if (!paused) return;
             if (launch)

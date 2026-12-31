@@ -60,7 +60,7 @@ using UnityEngine;
 
 namespace CastleStoryFix
 {
-    [BepInPlugin("castlestoryfix.betteria", "Castle Story Fix - Better IA", "1.41.3")]
+    [BepInPlugin("castlestoryfix.betteria", "Castle Story Fix - Better IA", "1.42.0")]
     public class BetterIAPlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

@@ -28,6 +28,7 @@ GameFixes.cs
 ModSettings.cs
 GcPause.cs
 MemoryMargin.cs
+HeapSections.cs
 Dust.cs
 PerfLayout.cs
 Engine.cs
