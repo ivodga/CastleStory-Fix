@@ -76,12 +76,19 @@ namespace CastleStoryFix
 
         void Fire() { if (Changed != null) try { Changed(Value); } catch (Exception e) { ModManagerPlugin.Log.LogWarning("Manager de mods : recherche (" + e.Message + ")"); } }
 
+        string caretFrom, caretOn, caretOff;
         // texte de la case : la saisie (curseur clignotant pendant la frappe), sinon l'invite
         internal void Show()
         {
             if (Title == null) return;
             string t;
-            if (enabled) t = Value + (((int)(Time.unscaledTime * 2f) & 1) == 0 ? "|" : " ");
+            if (enabled)
+            {
+                // 1.30.1 (audit mémoire) : les deux textes du curseur clignotant sont refaits seulement quand la saisie change
+                // (avant : une chaîne neuve par image pendant la frappe)
+                if (!ReferenceEquals(caretFrom, Value)) { caretFrom = Value; caretOn = Value + "|"; caretOff = Value + " "; }
+                t = ((int)(Time.unscaledTime * 2f) & 1) == 0 ? caretOn : caretOff;
+            }
             else t = Value.Length > 0 ? Value : Hint;
             if (Title.text != t) Title.text = t;
             Color c = Title.color; float a = enabled || Value.Length > 0 ? 1f : 0.55f;

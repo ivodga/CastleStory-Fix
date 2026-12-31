@@ -51,7 +51,7 @@ namespace CastleStoryFix
     [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", ModManagerPlugin.Version)]
     public class ModManagerPlugin : BaseUnityPlugin
     {
-        public const string Version = "1.30.0";
+        public const string Version = "1.30.1";
         internal static ManualLogSource Log;
         internal static ModManagerPlugin Instance;
         // Vrai dès qu'une action du menu MODS (activation, désactivation, suppression, import, nouvelle version)
@@ -254,6 +254,7 @@ namespace CastleStoryFix
             }
         }
 
+        static readonly WaitForSeconds waitInjected = new WaitForSeconds(1f), waitSearch = new WaitForSeconds(0.25f);
         IEnumerator InjectWhenReady(Scene scene)
         {
             // Le menu principal est instancié après le chargement de la scène : on l'attend (30 s au plus),
@@ -261,7 +262,7 @@ namespace CastleStoryFix
             bool injected = false;
             for (int i = 0; ; i++)
             {
-                yield return new WaitForSeconds(injected ? 1f : 0.25f);
+                yield return injected ? waitInjected : waitSearch;   // 1.30.1 : attentes réutilisées (avant : une neuve par seconde au menu)
                 if (!scene.isLoaded) yield break; // la partie a commencé
                 MenuInjector.Result r = MenuInjector.TryInject(scene);
                 if (r == MenuInjector.Result.Failed) yield break;
@@ -3138,7 +3139,7 @@ namespace CastleStoryFix
                         // la valeur choisie à la place de « activé / désactivé », sans coche
                         it.toggleFlag = true;
                         if (c.checkmarkImage != null) c.checkmarkImage.enabled = false;
-                        if (c.toggleText != null) c.toggleText.text = s.ValueText().ToUpper();
+                        if (c.toggleText != null) c.toggleText.text = s.UpperValueText(true);
                         break;
                     }
                     case Setting.Type.Slider:
@@ -3207,10 +3208,11 @@ namespace CastleStoryFix
         // Choix suivant de la liste (après le dernier : le premier).
         public void NextChoice()
         {
-            if (Recipe != null) { Recipe.NextPick(); return; }
+            if (Recipe != null) { Recipe.NextPick(); Touched(); return; }
             if (Choices == null || Choices.Length == 0) return;
             int i = Array.IndexOf(Choices, Entry.BoxedValue);
             Entry.BoxedValue = Choices[(i + 1) % Choices.Length];
+            Touched();
         }
         public Type Kind;
         public Func<string> LiveDescription; // sous-titre recalculé à chaque redessin (« Mod activé »)
@@ -3221,11 +3223,12 @@ namespace CastleStoryFix
         public int Order;
 
         public bool GetBool() { return Recipe != null ? false : (bool)Entry.BoxedValue; }
-        public void SetBool(bool v) { Entry.BoxedValue = v; }
+        public void SetBool(bool v) { Entry.BoxedValue = v; Touched(); }
 
         public double GetNumber() { return Recipe != null ? Recipe.Count(RecipeIndex) : Convert.ToDouble(Entry.BoxedValue, CultureInfo.InvariantCulture); }
         public void SetNumber(double v)
         {
+            Touched();
             if (Recipe != null) { Recipe.Set(RecipeIndex, (int)Math.Round(Math.Max(Min, Math.Min(Max, v)))); return; }
             v = Math.Max(Min, Math.Min(Max, v));
             if (IsInt) Entry.BoxedValue = Convert.ChangeType(Math.Round(v), Entry.SettingType, CultureInfo.InvariantCulture);
@@ -3273,15 +3276,33 @@ namespace CastleStoryFix
         }
 
         public string ValueText() { if (RecipeRow == RecipeRowKind.Pick) return Recipe.PickName(); return Entry == null || Entry.BoxedValue == null ? "" : Convert.ToString(Entry.BoxedValue, CultureInfo.InvariantCulture); }
-        public string HeaderTitle() { return (SelfOpen ? "▼  " : "▶  ") + Title + "  (" + Count + ")"; }
-        // ValueText().ToUpper() gardé en mémoire tant que la valeur ne change pas (relu à chaque image par la page des réglages).
-        string upperSrc, upperVal;
-        public string UpperValueText()
+        // 1.30.1 (audit mémoire) : titre de section gardé tant que l'état ouvert / fermé, le nombre et le titre ne changent pas
+        // (relu à chaque image par la page des réglages : avant, une chaîne neuve par ligne et par image).
+        string hdrVal, hdrTitle; bool hdrOpen; int hdrCount = -1;
+        public string HeaderTitle()
         {
+            bool o = SelfOpen;
+            if (hdrVal == null || o != hdrOpen || Count != hdrCount || !ReferenceEquals(Title, hdrTitle))
+            { hdrOpen = o; hdrCount = Count; hdrTitle = Title; hdrVal = (o ? "▼  " : "▶  ") + Title + "  (" + Count + ")"; }
+            return hdrVal;
+        }
+        // ValueText().ToUpper() gardé en mémoire tant que la valeur ne change pas (relu à chaque image par la page des réglages).
+        // 1.30.1 (audit mémoire) : ValueText (valeur emballée + texte neuf) n'est plus relu à chaque image, mais toutes les
+        // UpperRecheckFrames images, ou tout de suite quand ce réglage change par le menu (Touched) ou que la ligne est
+        // redessinée (force) ; une valeur changée ailleurs (fichier, autre écran) s'affiche donc au plus ~1/6 s plus tard.
+        const int UpperRecheckFrames = 10;
+        string upperSrc, upperVal; int upperFrame;
+        public string UpperValueText() { return UpperValueText(false); }
+        public string UpperValueText(bool force)
+        {
+            int f = Time.frameCount;
+            if (!force && upperVal != null && f - upperFrame < UpperRecheckFrames && f >= upperFrame) return upperVal;
+            upperFrame = f;
             string v = ValueText();
             if (upperVal == null || v != upperSrc) { upperSrc = v; upperVal = v.ToUpper(); }
             return upperVal;
         }
+        void Touched() { upperVal = null; }
         public void SetText(string text)
         {
             // nombre tapé à la française (« 0,5 ») : le fichier de configuration attend « 0.5 »
@@ -3289,6 +3310,7 @@ namespace CastleStoryFix
             if (text != null && (t == typeof(float) || t == typeof(double) || t == typeof(decimal))) text = text.Trim().Replace(',', '.');
             try { Entry.SetSerializedValue(text); }
             catch (Exception e) { ModManagerPlugin.Log.LogWarning("Manager de mods : valeur refusée pour \"" + Title + "\" (" + e.Message + ")"); }
+            Touched();
         }
     }
 
@@ -3470,12 +3492,18 @@ namespace CastleStoryFix
             Save();
         }
 
+        // 1.30.1 (audit mémoire) : résumé gardé tant que le texte de la recette et la langue ne changent pas (relu à chaque
+        // image par la page des réglages : avant, une liste et des chaînes neuves par image).
+        string sumVal, sumFrom, sumLang;
         public string Summary()
         {
             Sync();
+            string lang = Txt.T("fr", "en");
+            if (sumVal != null && sumFrom == parsedFrom && ReferenceEquals(sumLang, lang)) return sumVal;
             var parts = new List<string>();
             foreach (int i in order) if (counts[i] > 0) parts.Add(counts[i] + " " + DisplayName(i, counts[i]));
-            return parts.Count > 0 ? string.Join(", ", parts.ToArray()) : Txt.T("Vide : recette par défaut.", "Empty: default recipe.");
+            sumFrom = parsedFrom; sumLang = lang;
+            return sumVal = parts.Count > 0 ? string.Join(", ", parts.ToArray()) : Txt.T("Vide : recette par défaut.", "Empty: default recipe.");
         }
 
         public void Toggle()
