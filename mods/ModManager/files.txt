@@ -17,3 +17,5 @@ Modeling.Mineraux.cs
 Modeling.Remontage.cs
 StockpileMods.cs
 Modeling.Stages.cs
+Modeling.Templates.cs
+Modeling.Anim.cs
