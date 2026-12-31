@@ -1,7 +1,7 @@
 {
   "id": "castlestoryfix.atelier",
   "name": "Workshop",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "author": "Castle Story Fix",
   "github": "ivodga/CastleStory-Fix",
   "description": "3D model and animation editor.",
@@ -10,9 +10,9 @@
   "requires": [
     {
       "id": "castlestoryfix.modmanager",
-      "version": "1.27.0",
+      "version": "1.31.0",
       "name": "Mod Manager",
-      "reason": "Atelier model reader (character bones), translated labels"
+      "reason": "Atelier model reader (character bones), translated labels, animation templates and csf-anim files (1.31.0)"
     }
   ],
   "optional": [],

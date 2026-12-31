@@ -267,12 +267,12 @@ namespace CastleStoryFix.Atelier
         }
 
         // Draws the bones (GL.LINES already open, material on top of everything): in Animation mode those of all the
-        // animated bricktrons, otherwise those of the characters of the selection.
+        // actors, otherwise those of the characters of the selection.
         void DrawBones()
         {
             if (animMode)
             {
-                foreach (Node seat in seatRigOf.Keys) DrawCharBones(seat);
+                foreach (Node seat in animSeats) DrawCharBones(seat);
                 return;
             }
             for (int i = 0; i < sel.Count; i++)
@@ -313,7 +313,7 @@ namespace CastleStoryFix.Atelier
         {
             Node best = null;
             float bd = 9f * ui;
-            if (animMode) { foreach (Node seat in seatRigOf.Keys) PickCharBone(seat, mp, ref best, ref bd); return best; }
+            if (animMode) { foreach (Node seat in animSeats) PickCharBone(seat, mp, ref best, ref bd); return best; }
             for (int i = 0; i < sel.Count; i++)
             {
                 Node ch = CharOf(sel[i]);

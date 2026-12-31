@@ -23,8 +23,8 @@ using CastleStoryFix.Modeling;
 
 namespace CastleStoryFix.Atelier
 {
-    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.12.1")]
-    [BepInDependency("castlestoryfix.modmanager", "1.27.0")] // shared reader of the Atelier models (CastleStoryFix.Modeling, character bones since 1.11.0: "bone", "bones", BonePose) and translated labels (ModLang, 1.27.0)
+    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.13.0")]
+    [BepInDependency("castlestoryfix.modmanager", "1.31.0")] // shared reader of the Atelier models (CastleStoryFix.Modeling, character bones since 1.11.0: "bone", "bones", BonePose), translated labels (ModLang, 1.27.0), animation templates and csf-anim files (AnimTemplates, AnimDoc, AnimRules: 1.31.0)
     public class AtelierPlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

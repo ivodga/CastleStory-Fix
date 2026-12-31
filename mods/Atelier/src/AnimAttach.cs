@@ -1,5 +1,6 @@
 // Castle Story Fix - Atelier: in Animation mode, attach a piece or a group to a bricktron bone
-// (it follows the bone by itself) and copy / paste the pose of objects.
+// (it follows the bone by itself). 1.13.0: offered only by a template whose mod reads the attachments in game
+// (AllowAttach; none today), the data of a file is still applied and kept.
 //
 // The attachment is stored in the animation file (attach: "piece:<id>" -> "seat:<id>/<bone>"); the
 // model does not change. The keys of an attached piece are in the bone frame; when attaching and
@@ -51,7 +52,6 @@ namespace CastleStoryFix.Atelier
             }
             if (lost > 0) Say(lost + ModLang.T(" accroche(s) à un os introuvable : pièce(s) laissée(s) à leur place, poses fausses tant que l'os manque.", " attachment(s) to a missing bone: piece(s) left in place, wrong poses while the bone is missing."));
             if (moves.Count == 0) return;
-            foreach (Rig r in seatRigs) r.Rest();
             foreach (var kv in restPose) SetLocal(kv.Key, kv.Value);
             foreach (var mv in moves)
             {
@@ -120,7 +120,7 @@ namespace CastleStoryFix.Atelier
                 }
             }
             if (anim.attach.Count == 0) anim.attach = null;
-            objClipboard.Clear(); // poses copied in the old frame
+            keyClipboard.Clear(); // poses copied in the old frame
             clipIdx = keep; animTime = keepT;
             animDirty = true;
             animEdits++;
@@ -134,7 +134,7 @@ namespace CastleStoryFix.Atelier
             foreach (Node n in sel)
             {
                 if (n.Bone) { bone = n; continue; }
-                if (n.Asset == "Test.Bricktron" || n.Locked) continue;
+                if (SeatOf(n) == n || n.Locked) continue;   // not an actor itself
                 pieces.Add(n);
             }
             // not a piece whose parent is also chosen (it already follows)
@@ -148,8 +148,7 @@ namespace CastleStoryFix.Atelier
                 { Say(ModLang.T("Impossible : échelle non uniforme (os ou groupe parent de « ", "Not possible: non-uniform scale (bone or parent group of \"") + p.Name + ModLang.T(" ») ; accroche plutôt le groupe entier, à l'échelle 1.", "\"); attach the whole group instead, at scale 1.")); return; }
             }
             SetAttach(pieces, bone);
-            Say(pieces.Count + ModLang.T(" objet(s) accroché(s) à « ", " object(s) attached to \"") + bone.Name + ModLang.T(" » : ils suivent l'os. Clés converties.", "\": they follow the bone. Keys converted.")
-                + (IsBanner(animModel) ? "" : ModLang.T(" Attention : le bélier et la baliste ne lisent pas encore les accroches en jeu.", " Warning: the ram and the ballista do not read attachments in game yet.")));
+            Say(pieces.Count + ModLang.T(" objet(s) accroché(s) à « ", " object(s) attached to \"") + bone.Name + ModLang.T(" » : ils suivent l'os. Clés converties.", "\": they follow the bone. Keys converted."));
         }
 
         static bool Uniform(Vector3 v)
@@ -176,7 +175,7 @@ namespace CastleStoryFix.Atelier
         // Properties panel rows (Animation mode).
         void AttachRows(ref float y, float x, float w, Node n)
         {
-            if (n.Asset == "Test.Bricktron") return;
+            if (SeatOf(n) == n) return;   // an actor: its bones carry the attachments
             if (n.Bone)
             {
                 // active bone (Ctrl+click after the object): attach the selection to this bone
@@ -203,38 +202,6 @@ namespace CastleStoryFix.Atelier
             y += 28;
             GUI.Label(new Rect(x, y, w, 36), ModLang.T("Sélectionne l'objet, Ctrl+clic sur l'os dans la liste, puis « Accrocher ».", "Select the object, Ctrl+click the bone in the list, then \"Attach\"."), sMuted);
             y += 40;
-        }
-
-        // ---------------------------------------------------------------- copy / paste the pose of objects
-        readonly Dictionary<Node, Pose> objClipboard = new Dictionary<Node, Pose>();
-
-        // Selected pieces and groups (except bricktrons and bones): their pose at the current instant.
-        int CopyObjects()
-        {
-            objClipboard.Clear();
-            foreach (Node n in sel)
-            {
-                if (n.Bone || n.Locked || SeatOf(n) != null || n.Go == null || !restPose.ContainsKey(n)) continue;
-                objClipboard[n] = Cur(n);
-            }
-            return objClipboard.Count;
-        }
-
-        // Pastes the copied poses back onto the same objects, at the current instant (one key each).
-        int PasteObjects()
-        {
-            AnimClip c = Clip;
-            if (c == null || objClipboard.Count == 0) return 0;
-            int count = 0;
-            foreach (var kv in objClipboard)
-            {
-                Node n = kv.Key;
-                if (n.Go == null || !restPose.ContainsKey(n)) continue;
-                SetLocal(n, kv.Value);
-                c.Track(TargetOf(n), true).Set(animTime, kv.Value.P, kv.Value.E, kv.Value.S);
-                count++;
-            }
-            return count;
         }
     }
 }

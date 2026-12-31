@@ -65,10 +65,9 @@ namespace CastleStoryFix.Atelier
         }
 
         readonly TextCache tcTitle = new TextCache(), tcDrag = new TextCache(), tcTimeLen = new TextCache(), tcTimeSel = new TextCache(),
-            tcToolBtn = new TextCache(), tcHint = new TextCache(), tcMulti = new TextCache(), tcMat = new TextCache(), tcChar = new TextCache(),
-            tcAttach = new TextCache(), tcCatTitle = new TextCache(), tcCatTip = new TextCache(), tcRigTitle = new TextCache(), tcSavePath = new TextCache();
+            tcHint = new TextCache(), tcMulti = new TextCache(), tcMat = new TextCache(), tcChar = new TextCache(),
+            tcAttach = new TextCache(), tcCatTitle = new TextCache(), tcCatTip = new TextCache(), tcSavePath = new TextCache();
         readonly List<TextCache> tcClipRows = new List<TextCache>();
-        readonly TextCache[] tcRigKinds = { new TextCache(), new TextCache(), new TextCache() };
 
         TextCache ClipRowCache(int i)
         {
@@ -116,7 +115,7 @@ namespace CastleStoryFix.Atelier
             return previewOk;
         }
 
-        // names of the game's clips listed in the back tools (AnimationClip.name makes a new string at each call)
+        // names of the game's clips listed in the held-object mode (AnimationClip.name makes a new string at each call)
         List<AnimationClip> rigClipSrc;
         readonly List<string> rigClipNames = new List<string>();
 

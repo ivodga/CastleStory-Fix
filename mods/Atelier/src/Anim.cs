@@ -1,11 +1,12 @@
-// Castle Story Fix - Atelier: animations (clips, tracks, keyframes) and <model>.anim.json file.
+// Castle Story Fix - Atelier: animations (clips, tracks, keyframes) and <file>.anim.json file.
 //
-// A track targets a piece of the model ("piece:<id>") or a bone of a bricktron placed in the model
-// ("seat:<bricktron id>/<bone path>"). Each key gives the full local pose at an instant.
+// A track targets a piece of the scene ("piece:<id>") or a bone of a character placed in it
+// ("seat:<character id>/<bone path>"). Each key gives the full local pose at an instant.
+// 1.13.0: the file is read and written by the Mod Manager's AnimDoc (csf-anim version 1 and 2); a file made with a
+// template is written as version 2 (template id) only when it is saved; nothing is written when it is opened.
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Newtonsoft.Json;
 using UnityEngine;
 using CastleStoryFix.Modeling;
 
@@ -79,57 +80,20 @@ namespace CastleStoryFix.Atelier
     {
         internal AnimFile File;
         internal int ClipIdx;
+        internal string Variant;     // scene variant shown (1.13.0)
     }
 
     class AnimFile
     {
-        public string format = "csf-anim";
+        public string format = AnimDoc.Format;
         public int version = 1;
+        public string template;      // csf-anim version 2 (Mod Manager 1.31.0): template the file was made with
+        public int templateVersion;
         public string model = "";
         public string note = "piece:<id> = model piece; seat:<id>/<bone> = bone of the bricktron placed there. pos/rot/scale local, rot in degrees.";
         public List<AnimClip> clips = new List<AnimClip>();
         // pieces attached to a bone: "piece:<id>" -> "seat:<id>/<bone>" (keys in the bone frame)
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public Dictionary<string, string> attach;
-
-        // Default clips: banner bearer, otherwise those the ram can play (the names matter, accents and case ignored).
-        internal static AnimFile Defaults(string model)
-        {
-            var f = new AnimFile { model = model };
-            if (Workshop.IsBanner(model))
-            {
-                // banner bearer: base poses, to fill in Animation mode
-                f.clips.Add(new AnimClip { name = "Repos", length = 2f, loop = true });
-                f.clips.Add(new AnimClip { name = "Marche", length = 1f, loop = true });
-                f.clips.Add(new AnimClip { name = "Course", length = 0.6f, loop = true });
-                f.clips.Add(new AnimClip { name = "Brandir", length = 1.5f });
-                f.clips.Add(new AnimClip { name = "Planter", length = 1.2f });
-                f.clips.Add(new AnimClip { name = "Planté", length = 2f, loop = true });
-                f.clips.Add(new AnimClip { name = "Arracher", length = 1f });
-                return f;
-            }
-            if (Workshop.IsShong(model))
-            {
-                // Shong (arrow launcher): poses to fill; "Viser" while the block turns towards the target,
-                // "Tirer" lasts the time of the volley, "Vide" afterwards. The gunner is the model's bricktron.
-                // (Clip names are read by the game mods: kept in French.)
-                f.clips.Add(new AnimClip { name = "Repos", length = 2f, loop = true });
-                f.clips.Add(new AnimClip { name = "Pousser", length = 0.8f, loop = true });
-                f.clips.Add(new AnimClip { name = "Reculer", length = 0.8f, loop = true });
-                f.clips.Add(new AnimClip { name = "Viser", length = 1f, loop = true });
-                f.clips.Add(new AnimClip { name = "Tirer", length = 1.6f });
-                f.clips.Add(new AnimClip { name = "Vide", length = 2f, loop = true });
-                return f;
-            }
-            f.clips.Add(new AnimClip { name = "Repos", length = 2f, loop = true });
-            f.clips.Add(new AnimClip { name = "Pousser", length = 0.8f, loop = true });
-            f.clips.Add(new AnimClip { name = "Reculer", length = 0.8f, loop = true });
-            f.clips.Add(new AnimClip { name = "Préparer", length = 2.5f });
-            f.clips.Add(new AnimClip { name = "Chargé", length = 1f, loop = true });
-            f.clips.Add(new AnimClip { name = "Frapper", length = 0.2f });
-            f.clips.Add(new AnimClip { name = "Retour", length = 0.7f });
-            return f;
-        }
 
         internal static string PathFor(string model) { return Path.Combine(ModelIO.Dir, ModelIO.Clean(model) + ".anim.json"); }
 
@@ -139,7 +103,7 @@ namespace CastleStoryFix.Atelier
         // change; Copy() gives a fresh copy to edit. Same content as the old JSON round trip (floats kept exactly).
         internal static AnimFile Frozen(AnimFile live, AnimFile prev)
         {
-            var f = new AnimFile { format = live.format, version = live.version, model = live.model, note = live.note };
+            var f = new AnimFile { format = live.format, version = live.version, template = live.template, templateVersion = live.templateVersion, model = live.model, note = live.note };
             f.attach = live.attach == null ? null : prev != null && prev.attach != null && SameMap(live.attach, prev.attach) ? prev.attach : new Dictionary<string, string>(live.attach);
             f.clips = new List<AnimClip>(live.clips.Count);
             for (int i = 0; i < live.clips.Count; i++)
@@ -158,7 +122,7 @@ namespace CastleStoryFix.Atelier
         // Fresh copy to edit (nothing shared with this one).
         internal AnimFile Copy()
         {
-            var f = new AnimFile { format = format, version = version, model = model, note = note, attach = attach == null ? null : new Dictionary<string, string>(attach) };
+            var f = new AnimFile { format = format, version = version, template = template, templateVersion = templateVersion, model = model, note = note, attach = attach == null ? null : new Dictionary<string, string>(attach) };
             f.clips = new List<AnimClip>(clips.Count);
             foreach (AnimClip c in clips)
             {
@@ -248,18 +212,52 @@ namespace CastleStoryFix.Atelier
             foreach (var kv in a) { string v; if (!b.TryGetValue(kv.Key, out v) || v != kv.Value) return false; }
             return true;
         }
-        internal string ToJson() { return JsonConvert.SerializeObject(this, Formatting.Indented); }
-
-        internal static AnimFile FromJson(string s)
+        // ---- 1.13.0: read and written through the Mod Manager's csf-anim format (AnimDoc, the one parser of the files);
+        // the editor keeps its own classes (keys edited in place, frozen copies for undo). Every field is carried over.
+        internal static AnimFile FromDoc(AnimDoc d)
         {
-            var f = JsonConvert.DeserializeObject<AnimFile>(s);
-            if (f == null || f.clips == null) throw new Exception("empty file");
-            foreach (AnimClip c in f.clips)
+            var f = new AnimFile { format = d.format ?? AnimDoc.Format, version = d.version, template = d.template, templateVersion = d.templateVersion, model = d.model ?? "", note = d.note ?? "" };
+            if (d.attach != null) f.attach = new Dictionary<string, string>(d.attach);
+            foreach (AnimDocClip dc in d.clips)
             {
-                if (c.tracks == null) c.tracks = new List<AnimTrack>();
-                foreach (AnimTrack t in c.tracks) { if (t.keys == null) t.keys = new List<AnimKey>(); t.keys.Sort((x, y) => x.t.CompareTo(y.t)); }
+                var c = new AnimClip { name = dc.name ?? "Clip", length = dc.length, loop = dc.loop, smooth = dc.smooth, tracks = new List<AnimTrack>(dc.tracks.Count) };
+                foreach (AnimDocTrack dt in dc.tracks)
+                {
+                    var t = new AnimTrack { target = dt.target, keys = new List<AnimKey>(dt.keys.Count) };
+                    foreach (AnimDocKey k in dt.keys) t.keys.Add(new AnimKey { t = k.t, pos = CopyArr(k.pos), rot = CopyArr(k.rot), scale = CopyArr(k.scale) });
+                    c.tracks.Add(t); // AnimDoc.Parse sorted the keys by time
+                }
+                f.clips.Add(c);
             }
             return f;
+        }
+
+        internal AnimDoc ToDoc()
+        {
+            var d = new AnimDoc { format = format ?? AnimDoc.Format, version = version, template = template, templateVersion = templateVersion, model = model ?? "", note = note ?? "" };
+            if (attach != null) d.attach = new Dictionary<string, string>(attach);
+            foreach (AnimClip c in clips)
+            {
+                var dc = new AnimDocClip { name = c.name, length = c.length, loop = c.loop, smooth = c.smooth, tracks = new List<AnimDocTrack>(c.tracks.Count) };
+                foreach (AnimTrack t in c.tracks)
+                {
+                    var dt = new AnimDocTrack { target = t.target, keys = new List<AnimDocKey>(t.keys.Count) };
+                    foreach (AnimKey k in t.keys) dt.keys.Add(new AnimDocKey { t = k.t, pos = CopyArr(k.pos), rot = CopyArr(k.rot), scale = CopyArr(k.scale) });
+                    dc.tracks.Add(dt);
+                }
+                d.clips.Add(dc);
+            }
+            return d;
+        }
+
+        internal static AnimFile Read(string path) { return FromDoc(AnimDoc.Parse(File.ReadAllText(path))); }
+
+        // tagged: made with template t (version 2, written only when the user saves under a template)
+        internal string ToJson(AnimTemplate t = null)
+        {
+            AnimDoc d = ToDoc();
+            if (t != null) d.Tag(t);
+            return d.ToJson();
         }
     }
 }
