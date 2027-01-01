@@ -14,7 +14,8 @@
 //   - Progressive: its parts appear one by one as the resource comes in (part of rank r from
 //     ceil((r + 1) × amount / parts)), in the caller's order or, by default, from the bottom (bands of a quarter block),
 //     then from the back (-Z) to the front, then from left to right.
-// Visible only to the blueprint's owner, like the game. The Harmony hooks are installed once, at the first Register:
+// Visible to the blueprint's owner and (1.32.1) to his allies when they receive the blueprint (Steam multiplayer mod),
+// like the game shows them to same-faction teammates. The Harmony hooks are installed once, at the first Register:
 // nothing is patched if no mod uses stages.
 using System;
 using System.Collections.Generic;
@@ -294,7 +295,9 @@ namespace CastleStoryFix.Modeling
                 Blueprint bp = bpField.GetValue(__instance) as Blueprint;
                 Def d = Of(bp);
                 if (d == null) return;
-                if (bp.faction == null || !bp.faction.IsOwnedByMe) return;
+                // 1.32.1: the owner's and his allies' (Steam multiplayer: allies receive the blueprints, like the game's
+                // same-faction teammates); enemies never receive them
+                if (bp.faction == null || !(bp.faction.IsOwnedByMe || bp.faction.IsAlliedToMe)) return;
                 Recepteur rec = bp.GetComponent<Recepteur>();
                 if (rec == null || rec.ContentDescription == null) return;
                 List<MeshRenderer> rs = rendField.GetValue(__instance) as List<MeshRenderer>;

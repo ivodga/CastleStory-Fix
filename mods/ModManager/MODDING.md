@@ -121,8 +121,8 @@ shown and written as given).
 A blueprint made from an Atelier model can show its parts as the resources come in, like the game's catapult. Each
 stage is a group of the model (its name, any case) tied to a recipe resource. `Whole`: the group appears when all of
 that resource is delivered. `Progressive`: its parts appear one by one (default order: from the bottom, then back to
-front, then left to right; or pass your own `order`, part id → rank). Only the blueprint's owner sees the stages, like
-the game.
+front, then left to right; or pass your own `order`, part id → rank). The blueprint's owner sees the stages, like
+the game, and so do his allies when the Steam multiplayer mod sends them the blueprint (1.32.1).
 
 ```csharp
 using CastleStoryFix.Modeling;

@@ -51,7 +51,7 @@ namespace CastleStoryFix
     [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", ModManagerPlugin.Version)]
     public class ModManagerPlugin : BaseUnityPlugin
     {
-        public const string Version = "1.32.0";
+        public const string Version = "1.32.1";
         internal static ManualLogSource Log;
         internal static ModManagerPlugin Instance;
         // Vrai dès qu'une action du menu MODS (activation, désactivation, suppression, import, nouvelle version)
