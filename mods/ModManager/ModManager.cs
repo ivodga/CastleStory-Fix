@@ -51,7 +51,7 @@ namespace CastleStoryFix
     [BepInPlugin("castlestoryfix.modmanager", "Castle Story Fix - Mod Manager", ModManagerPlugin.Version)]
     public class ModManagerPlugin : BaseUnityPlugin
     {
-        public const string Version = "1.31.0";
+        public const string Version = "1.32.0";
         internal static ManualLogSource Log;
         internal static ModManagerPlugin Instance;
         // Vrai dès qu'une action du menu MODS (activation, désactivation, suppression, import, nouvelle version)
@@ -3204,6 +3204,14 @@ namespace CastleStoryFix
         public bool Collapsed { get { foreach (string k in Ancestors) if (!open.Contains(k)) return true; return false; } }
         public void ToggleSection() { if (SectionKey == null) return; if (!open.Remove(SectionKey)) open.Add(SectionKey); }
         public object[] Choices; // liste de choix (AcceptableValueList)
+        // 1.32.0 : texte affiché de chaque choix (lang/<code>.json, "values" du réglage) ; null : les valeurs du code.
+        // N'est que de l'affichage : le .cfg garde la valeur du code (ValueText reste la valeur brute).
+        public Dictionary<string, string> ValueNames;
+        public string Shown(string raw)
+        {
+            string t;
+            return raw != null && ValueNames != null && ValueNames.TryGetValue(raw, out t) ? t : raw;
+        }
 
         // Choix suivant de la liste (après le dernier : le premier).
         public void NextChoice()
@@ -3299,7 +3307,8 @@ namespace CastleStoryFix
             if (!force && upperVal != null && f - upperFrame < UpperRecheckFrames && f >= upperFrame) return upperVal;
             upperFrame = f;
             string v = ValueText();
-            if (upperVal == null || v != upperSrc) { upperSrc = v; upperVal = v.ToUpper(); }
+            // 1.32.0 : un choix affiché traduit ("values"), la comparaison reste sur la valeur brute (pas de texte neuf)
+            if (upperVal == null || v != upperSrc) { upperSrc = v; upperVal = (Kind == Type.Choice ? Shown(v) : v).ToUpper(); }
             return upperVal;
         }
         void Touched() { upperVal = null; }
@@ -3604,6 +3613,8 @@ namespace CastleStoryFix
                             if (lang.Names.TryGetValue(id, out tr)) s.Title = tr;
                             if (lang.Descriptions.TryGetValue(id, out tr)) s.Description = tr;
                             if (lang.Formats.TryGetValue(id, out tr)) s.FormatString = tr;
+                            Dictionary<string, string> vn;
+                            if (s.Kind == Setting.Type.Choice && lang.Values.TryGetValue(id, out vn)) s.ValueNames = vn;
                         }
                         s.Description = WithDefault(s);
                         s.Section = def.Section;
@@ -3820,7 +3831,16 @@ namespace CastleStoryFix
             string text;
             if (def is bool) text = (bool)def ? Txt.T("activé", "on") : Txt.T("désactivé", "off");
             else if (s.Kind == Setting.Type.Slider) text = s.Format(Convert.ToDouble(def, CultureInfo.InvariantCulture));
-            else text = Convert.ToString(def, CultureInfo.CurrentCulture);
+            else
+            {
+                text = Convert.ToString(def, CultureInfo.CurrentCulture);
+                // 1.32.0 : choix traduit ("values", clé = valeur du code telle que ValueText l'écrit)
+                if (s.Kind == Setting.Type.Choice && s.ValueNames != null)
+                {
+                    string raw = Convert.ToString(def, CultureInfo.InvariantCulture), tr;
+                    if (raw != null && s.ValueNames.TryGetValue(raw, out tr)) text = tr;
+                }
+            }
             return d + (d.Length > 0 ? " " : "") + "(" + Txt.T("par défaut : ", "default: ") + text + ")";
         }
 

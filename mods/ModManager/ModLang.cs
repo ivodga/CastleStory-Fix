@@ -10,9 +10,14 @@
 //    requires / optional / conflicts du manifeste) ;
 //  - "sections" : { "Section du code" : "Titre affiché" } (une section imbriquée se traduit segment par segment) ;
 //  - "settings" : { "Section/Clé" : { "name" : "Nom affiché", "description" : "Description affichée",
-//                                      "format" : "{0} blocs" } } (format : unité d'une valeur numérique, comme le tag
-//                                      "format:" du réglage).
-// Les clés du fichier .cfg ne changent pas : la traduction n'est que de l'affichage, les réglages du joueur restent.
+//                                      "format" : "{0} blocs",
+//                                      "values" : { "Valeur du code" : "Valeur affichée" } } } (format : unité d'une
+//                                      valeur numérique, comme le tag "format:" du réglage ; values, 1.32.0 : texte
+//                                      affiché pour chaque choix d'une liste (AcceptableValueList, énumération), sur le
+//                                      bouton du réglage et dans « (par défaut : …) » ; la clé est la valeur telle que le
+//                                      .cfg l'écrit, casse ignorée ; un choix absent de la table garde sa valeur du code).
+// Les clés du fichier .cfg ne changent pas : la traduction n'est que de l'affichage, les réglages du joueur restent (un
+// choix traduit est toujours enregistré avec sa valeur du code). Un Manager plus ancien ignore "values".
 // Langue lue comme le reste du Manager (Txt), pas à chaque image ; fichiers relus à chaque Rafraîchir.
 // API publique pour les mods : ModLang.French, ModLang.Code, ModLang.T("texte fr", "text en").
 using System;
@@ -42,6 +47,8 @@ namespace CastleStoryFix
             public readonly Dictionary<string, string> Names = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly Dictionary<string, string> Descriptions = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly Dictionary<string, string> Formats = new Dictionary<string, string>(StringComparer.Ordinal);
+            // 1.32.0 : "values" d'un réglage à choix : valeur du code (telle que le .cfg l'écrit) -> texte affiché
+            public readonly Dictionary<string, Dictionary<string, string>> Values = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
             public string Section(string path, string segment)
             {
@@ -90,6 +97,14 @@ namespace CastleStoryFix
                             if (!string.IsNullOrEmpty(n)) t.Names[p.Name] = n;
                             if (d != null) t.Descriptions[p.Name] = d;
                             if (!string.IsNullOrEmpty(f)) t.Formats[p.Name] = f;
+                            var vals = o["values"] as JObject;
+                            if (vals != null)
+                            {
+                                var vd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                                foreach (var v in vals.Properties())
+                                    if (v.Value.Type == JTokenType.String && !string.IsNullOrEmpty((string)v.Value)) vd[v.Name] = (string)v.Value;
+                                if (vd.Count > 0) t.Values[p.Name] = vd;
+                            }
                         }
                 }
             }

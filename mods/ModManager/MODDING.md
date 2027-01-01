@@ -80,13 +80,18 @@ language). Only display changes: the keys in the player's `.cfg` file stay the s
   "sections": { "Workers": "Ouvriers" },
   "settings": {
     "Workers/Alarm": { "name": "Alarme", "description": "One short sentence." },
-    "Tasks/Max zone radius": { "name": "Rayon maximal des zones", "format": "{0} blocs" }
+    "Tasks/Max zone radius": { "name": "Rayon maximal des zones", "format": "{0} blocs" },
+    "Tools/Starter kit": { "name": "Kit de départ", "values": { "None": "Aucun", "Wooden tools": "Outils en bois" } }
   }
 }
 ```
 
-`sections` keys are section names (or a full nested path `A/B`); `settings` keys are `Section/Key` as in `Config.Bind`;
-`format` replaces the unit of a numeric value (like the `format:` tag); `dependencies` keys are the `id` of a
+`sections` keys are section names (or a full nested path `A/B`, segments joined by `/` without spaces, as the menu
+trims them); `settings` keys are `Section/Key` as in `Config.Bind` (the section exactly as written in your code);
+`format` replaces the unit of a numeric value (like the `format:` tag); `values` (1.32.0) gives the text shown for each
+choice of a choice setting (`AcceptableValueList` or an enum): keys are the values as the `.cfg` file writes them (case
+ignored), shown on the setting's button and in "(default: …)"; the file still stores your code's value, and a choice
+missing from the table shows it as is (older Managers ignore `values`); `dependencies` keys are the `id` of a
 `requires`, `optional` or `conflicts` entry of your manifest (its `name` is only shown when that mod is not installed).
 Anything missing falls back to your code. Files are read again on *Refresh*.
 For text your mod shows itself, use `ModLang.T("texte français", "English text")`, or `ModLang.French` / `ModLang.Code`.
