@@ -3,9 +3,13 @@
 An in-game **3D model and animation editor** for [Castle Story](https://store.steampowered.com/app/227860/Castle_Story/),
 built on [BepInEx 5](https://github.com/BepInEx/BepInEx). Open it from the main menu (**ATELIER** button).
 
+![A model in the Workshop: the Colossus](docs/images/workshop-colossus.png)
+
 - Assemble models from the game's own meshes (catalogue on the left): place, rotate, resize, group, recolour.
 - Character bones: attach parts to a Bricktron's or an enemy's bones, so they follow the animation.
-- Animation mode: key poses, playback, copy and paste of poses.
+- Animation mode by templates: each mod declares what it expects (scene, actors, clips, transitions, rules, held
+  objects); the Workshop shows the expected clips, warns when a rule is broken, previews transitions as played in game,
+  and copies and pastes keys, bones and poses. A free model is still possible.
 - Models are saved as JSON in `BepInEx\CSF_Modeles\` (`+Z` = front, 1 = one block), where the Castle Story Fix mods
   read them back. With the [Mod Manager](../ModManager), *Refresh* reloads a model in game without restarting.
 - English and French, following the game's language.
@@ -14,10 +18,20 @@ built on [BepInEx 5](https://github.com/BepInEx/BepInEx). Open it from the main 
 sont faits avec les pièces du jeu et enregistrés en JSON dans `BepInEx\CSF_Modeles\`, où les mods de Castle Story Fix
 les relisent.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![The empty Workshop: catalogue of the game's meshes on the left, structure and properties on the right](docs/images/workshop-empty.png) | ![The rally banner and a Bricktron with a hat](docs/images/workshop-banner.png) |
+| *The Workshop, empty: the game's meshes on the left, the model's structure and properties on the right.* | *The rally banner (Military Plus) and a Bricktron wearing a hat.* |
+| ![The siege shield](docs/images/workshop-siege-shield.png) | ![The battering ram and its crew](docs/images/workshop-battering-ram.png) |
+| *The siege shield (Siege Plus), with its operators.* | *The battering ram (Siege Plus) and its six Bricktrons.* |
+
 ## Requirements
 
 - Castle Story (Steam), BepInEx 5.4.
-- [Castle Story Fix – Mod Manager](../ModManager) 1.27.0 or later (shared model reader, translated labels).
+- [Castle Story Fix – Mod Manager](../ModManager) 1.31.0 or later (shared model reader, translated labels, animation
+  templates).
 
 ## Install
 
