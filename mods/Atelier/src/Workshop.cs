@@ -1008,6 +1008,7 @@ namespace CastleStoryFix.Atelier
 
         Rect ViewPixels()
         {
+            if (capture) return new Rect(0, 0, Screen.width, Screen.height);   // 1.14.0: capture mode (Capture.cs)
             float bot = BotH + (animMode ? TimeH : 0);
             float x = LeftW * ui, y = bot * ui;
             return new Rect(x, y, Mathf.Max(32, Screen.width - (LeftW + RightW) * ui), Mathf.Max(32, Screen.height - (TopH + bot) * ui));
@@ -1028,8 +1029,14 @@ namespace CastleStoryFix.Atelier
             Vector2 delta = mp - lastMouse;
             lastMouse = mp;
 
-            if (popup == Popup.None && GUIUtility.keyboardControl == 0 && !AnimShortcuts(ctrl)) Shortcuts(ctrl, shift);
+            if (popup == Popup.None && GUIUtility.keyboardControl == 0)
+            {
+                if (Input.GetKeyDown(KeyCode.F1)) ToggleCapture();
+                else if (capture) CaptureShortcuts();
+                else if (!AnimShortcuts(ctrl)) Shortcuts(ctrl, shift);
+            }
             ShowNextAsk();
+            if (capture) CaptureTick();   // after the questions: a window that opens ends the mode before it is drawn
             SocketTick();
             AnimTick();
 
@@ -1058,14 +1065,14 @@ namespace CastleStoryFix.Atelier
             }
             if (leftPending && Input.GetMouseButton(0) && navBtn < 0 && (mp - pressPos).magnitude > 4f)
             {
-                if (ctrl) boxSel = true; // Ctrl + drag in the void: selection rectangle
+                if (ctrl && !capture) boxSel = true; // Ctrl + drag in the void: selection rectangle (not seen in capture mode)
                 else { navBtn = 0; navPan = shift; }
                 leftPending = false;
             }
             if (Input.GetMouseButtonUp(0))
             {
                 if (boxSel) { BoxSelect(pressPos, mp); boxSel = false; }
-                else if (leftPending && popup == Popup.None)
+                else if (leftPending && popup == Popup.None && !capture)
                 {
                     Node hit = Pick(cam.ScreenPointToRay(mp));
                     if (hit != null) Select(hit, ctrl || shift);
@@ -1228,7 +1235,7 @@ namespace CastleStoryFix.Atelier
             return axesBuf;
         }
 
-        bool GizmoVisible { get { return Active != null && Active.Go.activeInHierarchy; } }
+        bool GizmoVisible { get { return !capture && Active != null && Active.Go.activeInHierarchy; } }
 
         Vector2 S(Vector3 w) { Vector3 s = cam.WorldToScreenPoint(w); return new Vector2(s.x, s.y); }
 
@@ -1382,7 +1389,7 @@ namespace CastleStoryFix.Atelier
 
         internal void DrawWorld()
         {
-            if (lineMat == null) return;
+            if (lineMat == null || capture) return;   // capture mode: only the model, no grid or marks
             lineMat.SetPass(0);
             GL.Begin(GL.LINES);
             const int ext = 10;
@@ -1651,6 +1658,7 @@ namespace CastleStoryFix.Atelier
             Styles();
             if (Event.current.type == EventType.Repaint) DrawGizmo();
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(ui, ui, 1));
+            if (capture) { CaptureGUI(); return; }
             float W = Screen.width / ui, H = Screen.height / ui;
 
             if (popup != Popup.None) GUI.enabled = false;
@@ -1750,6 +1758,7 @@ namespace CastleStoryFix.Atelier
             if (B(ref x, y, 58, h, ModLang.T("Cadrer", "Frame"), "F")) Frame(sel.Count == 0);
             x += 10;
             if (B(ref x, y, 66, h, ModLang.T("Animer", "Animate"), ModLang.T("Animer : les animations que les mods déclarent (templates), ou le modèle ouvert", "Animate: the animations the mods declare (templates), or the open model"), Busy)) { if (animMode) ExitAnim(); else if (socketMode) ExitSocket(); else ShowTemplatePicker(); }
+            if (B(ref x, y, 64, h, "Capture", ModLang.T("Capture d'écran : masque l'interface et la grille, seul le modèle reste (F1). Le bouton en haut à gauche la réaffiche.", "Screenshot: hides the interface and the grid, only the model stays (F1). The button at the top left shows it again."))) ToggleCapture();
             GUI.enabled = ge;
 
             float rx = W - 6 - 64;

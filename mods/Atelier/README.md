@@ -12,11 +12,13 @@ built on [BepInEx 5](https://github.com/BepInEx/BepInEx). Open it from the main 
   and copies and pastes keys, bones and poses. A free model is still possible.
 - Models are saved as JSON in `BepInEx\CSF_Modeles\` (`+Z` = front, 1 = one block), where the Castle Story Fix mods
   read them back. With the [Mod Manager](../ModManager), *Refresh* reloads a model in game without restarting.
+- Capture mode for screenshots (**F1** or *Capture*): the interface and the grid disappear, only the model (and in
+  Animation mode its scene and actors) stays on screen; a small button at the top left, or F1, brings it all back.
 - English and French, following the game's language.
 
 *Français :* éditeur de modèles 3D et d'animations dans le jeu (bouton **ATELIER** du menu principal). Les modèles
 sont faits avec les pièces du jeu et enregistrés en JSON dans `BepInEx\CSF_Modeles\`, où les mods de Castle Story Fix
-les relisent.
+les relisent. **F1** (ou *Capture*) : mode capture d'écran, seul le modèle reste affiché.
 
 ## Screenshots
 

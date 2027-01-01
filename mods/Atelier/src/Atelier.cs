@@ -4,6 +4,7 @@
 // Game meshes are assembled (catalogue on the left), placed, rotated and resized, then the
 // model is saved as JSON in BepInEx\CSF_Modeles\ so that the mods read it back.
 // Only the meshes and materials of the game models are copied: no game script is instantiated.
+// 1.14.0: capture mode for screenshots (F1 or « Capture »: only the model, no interface or grid; Capture.cs).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -23,7 +24,7 @@ using CastleStoryFix.Modeling;
 
 namespace CastleStoryFix.Atelier
 {
-    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.13.0")]
+    [BepInPlugin("castlestoryfix.atelier", "Castle Story Fix - Workshop", "1.14.0")]
     [BepInDependency("castlestoryfix.modmanager", "1.31.0")] // shared reader of the Atelier models (CastleStoryFix.Modeling, character bones since 1.11.0: "bone", "bones", BonePose), translated labels (ModLang, 1.27.0), animation templates and csf-anim files (AnimTemplates, AnimDoc, AnimRules: 1.31.0)
     public class AtelierPlugin : BaseUnityPlugin
     {

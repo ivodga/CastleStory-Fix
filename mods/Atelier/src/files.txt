@@ -13,3 +13,4 @@ AnimTemplateMode.cs
 AnimRules.cs
 AnimPreview.cs
 SocketMode.cs
+Capture.cs
